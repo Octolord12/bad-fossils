@@ -43,6 +43,8 @@ var ticks := 0
 
 var world: Node2D
 const StoryMode := preload("res://scripts/story.gd")
+const Tutorial := preload("res://scripts/tutorial.gd")
+var tutorial: Tutorial
 var story: StoryMode
 var limit := 3600             # ticks until the asteroid lands
 var touch: TouchPad
@@ -78,6 +80,7 @@ func _ready() -> void:
 	randomize()
 	rng.randomize()
 	story = StoryMode.new(self)
+	tutorial = Tutorial.new(self)
 	net = Net.new()
 	add_child(net)
 	net.started.connect(_room_ready)
@@ -173,6 +176,7 @@ func start_round() -> void:
 	winner = -1
 	limit = Tuning.ROUND_SECONDS * 60
 	if story.active: story.apply()
+	if tutorial.active: tutorial.apply()
 	set_mode("intro")
 	Sfx.music(true)
 
@@ -227,7 +231,7 @@ func _fight_tick(given: Array) -> void:
 	for i in 2:
 		var bits: int
 		if not given.is_empty(): bits = given[i]
-		elif fighters[i].friend: bits = 0
+		elif fighters[i].friend or (i == 1 and tutorial.active): bits = 0
 		elif demo or (i == 1 and vs_cpu): bits = cpus[i].think(fighters[i], fighters[1 - i], self)
 		else:
 			bits = Pad.read(i)
@@ -244,6 +248,9 @@ func _fight_tick(given: Array) -> void:
 	if left <= 600 and left > 0 and left % 60 == 0: Sfx.play("tick", 1.0 if left > 180 else 1.5)
 	if story.active:
 		story.judge()
+		return
+	if tutorial.active:
+		tutorial.tick()
 		return
 	var dead := [fighters[0].state == "dead", fighters[1].state == "dead"]
 	if dead[0] or dead[1]:
@@ -373,7 +380,7 @@ func _step_bones() -> void:
 			if ground > 290: b.tar += 1.0 / 540.0
 	if mode != "fight": return
 	for b in bones:
-		var takers := fighters.filter(func(f: Fighter): return f.state != "dead" and b.age > (44 if b.from == f.id else 18) and f.hurtbox().grow(5).has_point(b.p) and f.state != "stun")
+		var takers := fighters.filter(func(f: Fighter): return not (tutorial.active and f.id == 1) and f.state != "dead" and b.age > (44 if b.from == f.id else 18) and f.hurtbox().grow(5).has_point(b.p) and f.state != "stun")
 		if takers.is_empty(): continue
 		var f: Fighter = takers[0]
 		if takers.size() > 1 and absf(takers[1].position.x - b.p.x) < absf(f.position.x - b.p.x): f = takers[1]
@@ -414,6 +421,7 @@ func _step_thrown() -> void:
 			drop_bone(b.p, Vector2(-dir * 1.2, -4.0), foe.id)
 			foe.take_hit(Tuning.THROW, dir, b.power)
 			if story.active and b.who.id == 0: story.hits += 1
+			if tutorial.active and b.who.id == 0: tutorial.threw()
 		elif b.p.x < 24 or b.p.x > 616 or b.p.y >= floor_at(b.p.x) - 6:
 			b.p = Vector2(clampf(b.p.x, 24, 616), minf(b.p.y, floor_at(b.p.x) - 7))
 			drop_bone(b.p, Vector2(0, -2.5), b.who.id)
@@ -611,6 +619,7 @@ func _paint_hud(c: CanvasItem) -> void:
 		var label: String = ("Computer" if demo else "Player 1") if i == 0 else ("Boss" if rung == RUNGS.size() - 1 else ("Computer" if vs_cpu else "Player 2"))
 		if online: label = "You" if i == net.side else "Rival"
 		if story.active: label = story.Data.NAMES[f.dino]
+		if tutorial.active: label = "You" if i == 0 else "Practice"
 		var x := 628.0 if right else 12.0
 		_text(c, label, Vector2(x, 20), 16, TEAM[i], 2 if right else 0)
 		for b in f.bones:
@@ -626,12 +635,12 @@ func _paint_hud(c: CanvasItem) -> void:
 		if right: fill.position.x = bar.end.x - fill.size.x
 		c.draw_rect(fill, Color("ff5a36") if f.crack > 60 else HOT)
 		_text(c, Tuning.SIZE_NAME[f.size], Vector2(x, bar.end.y + 13), 8, CREAM, 2 if right else 0, font)
-		for w in needed():
+		for w in (0 if tutorial.active else needed()):
 			var px := 278 - w * 16 if not right else 354 + w * 16
 			c.draw_rect(Rect2(px - 2, 10, 12, 12), DARK)
 			c.draw_rect(Rect2(px, 12, 8, 8), TEAM[i] if wins[i] > w else Color("5b4a6e"))
 	var left := maxi(0, ceili((limit - fight_ticks) / 60.0))
-	_text(c, str(left), Vector2(320, 34), 32, HOT if left > 10 or int(ticks / 8) % 2 else Color("ff5a36"), 1)
+	if not tutorial.active: _text(c, str(left), Vector2(320, 34), 32, HOT if left > 10 or int(ticks / 8) % 2 else Color("ff5a36"), 1)
 	if story.active and mode in ["intro", "fight"]:
 		_text(c, story.progress(), Vector2(320, 52 if not touch.seen else 76), 8, CREAM, 1, font)
 	match mode:
@@ -639,10 +648,12 @@ func _paint_hud(c: CanvasItem) -> void:
 			var head := "Round %d" % round_no
 			if rung >= 0: head = "Boss fight!" if rung == RUNGS.size() - 1 else "Fight %d of %d" % [rung + 1, RUNGS.size()]
 			if story.active: head = story.mission().name
+			if tutorial.active: head = "Tutorial"
 			_text(c, head, Vector2(320, 150), 32 if story.active else 48, CREAM, 1)
-			_text(c, story.goal_text(story.m) if story.active else "Be the heaviest when it lands", Vector2(320, 180), 16, HOT, 1)
+			_text(c, story.goal_text(story.m) if story.active else ("Learn every move" if tutorial.active else "Be the heaviest when it lands"), Vector2(320, 180), 16, HOT, 1)
 		"fight":
-			if fight_ticks < 40: _text(c, "Fight!", Vector2(320, 150), 48, HOT, 1)
+			if tutorial.active: tutorial.paint(c)
+			elif fight_ticks < 40: _text(c, "Fight!", Vector2(320, 150), 48, HOT, 1)
 			elif fight_ticks >= golden_at and fight_ticks < golden_at + 100: _text(c, "Golden bone!", Vector2(320, 90), 32, HOT, 1)
 			elif fight_ticks >= event_at and fight_ticks < event_at + 110:
 				var news := "Meteor shower!" if event == SHOWER else "The %s is rising!" % str(arena().pit)
@@ -652,6 +663,12 @@ func _paint_hud(c: CanvasItem) -> void:
 			var a := clampf((clock - 8) / 14.0, 0, 1) if clock < 60 else clampf(1.0 - (clock - 60) / 40.0, 0, 1)
 			c.draw_rect(Rect2(0, 0, 640, 360), Color(1, 0.97, 0.88, a))
 		"result":
+			if tutorial.active:
+				c.draw_rect(Rect2(0, 100, 640, 128), Color(0.11, 0.06, 0.15, 0.85))
+				_text(c, "You're ready!", Vector2(320, 142), 32, TEAM[0], 1)
+				_text(c, "Eat bones. Get huge. Don't sink.", Vector2(320, 166), 16, HOT, 1)
+				_buttons(c, ["Story mode", "Menu"], 200, true)
+				return
 			if story.active:
 				c.draw_rect(Rect2(0, 92, 640, 152), Color(0.11, 0.06, 0.15, 0.85))
 				_text(c, ("Round won" if story.won else "Round lost") if story.series_on() else ("Mission complete" if story.won else "Not this time"), Vector2(320, 130), 32, TEAM[0] if story.won else HOT, 1)
@@ -703,8 +720,8 @@ func _button(c: CanvasItem, r: Rect2, label: String, on: bool) -> void:
 	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, 6)).round(), label, 0, -1, 16, DARK if on else CREAM)
 
 func menu_items() -> Array:
-	var items := ["Story mode", "Arcade ladder", "Fight the computer", "Play online", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
-	if phone: items.remove_at(4)   # two players share one keyboard
+	var items := ["Tutorial", "Story mode", "Arcade ladder", "Fight the computer", "Play online", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
+	if phone: items.erase("Two players")   # two players share one keyboard
 	return items
 
 func _paint_menu(c: CanvasItem) -> void:
@@ -738,7 +755,7 @@ func _paint_menu(c: CanvasItem) -> void:
 	_text(c, "Bad Dinos", Vector2(24, 72), 48)
 	_text(c, "Eat bones. Get huge. Don't sink.", Vector2(26, 96), 16, HOT, 0, font)
 	var items := menu_items()
-	for i in items.size(): _button(c, Rect2(26, 108 + i * 30, 236, 25), items[i], i == pick)
+	for i in items.size(): _button(c, Rect2(26, 104 + i * 28, 236, 24), items[i], i == pick)
 	_text(c, "Raptor art by Pixramen", Vector2(628, 350), 8, CREAM, 2, font)
 
 const ABOUT := [["Quick and balanced", "Leap: pounce"], ["Tough but slow", "Leap: horn charge"], ["Hits hardest, sinks fast", "Leap: ground stomp"], ["Slow and armored", "Leap: tail swing"]]
@@ -831,6 +848,9 @@ func _input(e: InputEvent) -> void:
 			if online: _ask_leave()
 			else: _pause()
 			return
+		if mode == "fight" and tutorial.active and Tutorial.SKIP.grow(8).has_point(e.position):
+			tutorial.skip()
+			return
 		if not _in_menu(): return
 		for i in menu_rects.size():
 			if menu_rects[i].grow(3).has_point(e.position):
@@ -858,6 +878,7 @@ func _input(e: InputEvent) -> void:
 			elif mode in ["fight", "intro"]: _pause()
 			elif mode in ["help", "select"]: _back()
 		elif code == KEY_M: Sfx.set_muted(not Sfx.muted)
+		elif mode == "fight" and tutorial.active and code in [KEY_ENTER, KEY_KP_ENTER]: tutorial.skip()
 		elif not _in_menu(): return
 		elif code in [KEY_UP, KEY_LEFT, KEY_W, KEY_A] or joy in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_LEFT]: _nudge(-1)
 		elif code in [KEY_DOWN, KEY_RIGHT, KEY_S, KEY_D] or joy in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_RIGHT]: _nudge(1)
@@ -896,6 +917,7 @@ func _to_menu() -> void:
 	leaving = false
 	chosen = false
 	story.active = false
+	tutorial.leave()
 	net.close()
 	Sfx.music(false)
 	for f in fighters: f.queue_free()
@@ -924,6 +946,7 @@ func _choose() -> void:
 		"menu":
 			var item: String = menu_items()[pick]
 			match item:
+				"Tutorial": tutorial.begin()
 				"Story mode": story.open_pick()
 				"Arcade ladder", "Fight the computer", "Two players":
 					vs_cpu = item != "Two players"
@@ -974,7 +997,11 @@ func _choose() -> void:
 			elif story.active: story.open_list(story.dino)
 			else: _to_menu()
 		"result":
-			if story.active:
+			if tutorial.active:
+				var to_story := pick == 0
+				_to_menu()
+				if to_story: story.open_pick()
+			elif story.active:
 				story.result_choose(pick)
 			elif online:
 				if pick == 1: _to_menu()
