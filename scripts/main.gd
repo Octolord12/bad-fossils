@@ -43,6 +43,8 @@ var font: Font = load("res://fonts/Silkscreen-Regular.ttf")
 var bold: Font = load("res://fonts/Silkscreen-Bold.ttf")
 var art := {}
 var menu_rects := []
+var phone := OS.has_feature("web_ios") or OS.has_feature("web_android") or (OS.has_feature("web_macos") and DisplayServer.is_touchscreen_available())   # iPads say they are Macs
+var upright := false            # a phone held upright
 
 func _ready() -> void:
 	randomize()
@@ -61,6 +63,7 @@ func _ready() -> void:
 	touch.z_index = 60
 	add_child(touch)
 	_build_rocks()
+	_layer(self, _paint_turn, 70)
 
 func _layer(parent: Node, paint: Callable, z: int) -> void:
 	var l := PaintLayer.new()
@@ -125,6 +128,11 @@ func _physics_process(_d: float) -> void:
 	ticks += 1
 	clock += 1
 	touch.visible = touch.seen and vs_cpu and mode in ["intro", "fight"]
+	var win := DisplayServer.window_get_size()
+	upright = phone and win.y > win.x
+	if upright:
+		touch.visible = false
+		if mode in ["fight", "intro"]: _pause()
 	shake = maxf(0.0, shake * 0.86 - 0.05)
 	world.position = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)).round() if mode != "paused" else Vector2.ZERO
 	if mode == "paused": return
@@ -437,6 +445,13 @@ func _paint_front(c: CanvasItem) -> void:
 	for w in words:
 		_text(c, w.text, Vector2(w.who.position.x, w.who.position.y - 27 * w.who.px() - 16 - w.age * 0.3), 16, HOT, 1)
 
+## Covers everything on a phone held upright, where the game is too small to play.
+func _paint_turn(c: CanvasItem) -> void:
+	if not upright: return
+	c.draw_rect(Rect2(0, 0, 640, 360), DARK)
+	_text(c, "Turn your phone", Vector2(320, 165), 48, CREAM, 1)
+	_text(c, "sideways to play", Vector2(320, 220), 32, HOT, 1)
+
 ## align: 0 left, 1 center, 2 right
 func _text(c: CanvasItem, s: String, p: Vector2, fs: int, col := CREAM, align := 0, f: Font = null) -> void:
 	if f == null: f = bold
@@ -513,7 +528,9 @@ func _button(c: CanvasItem, r: Rect2, label: String, on: bool) -> void:
 	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, 6)).round(), label, 0, -1, 16, DARK if on else CREAM)
 
 func menu_items() -> Array:
-	return ["Fight the computer", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
+	var items := ["Fight the computer", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
+	if phone: items.remove_at(1)   # two players share one keyboard
+	return items
 
 func _paint_menu(c: CanvasItem) -> void:
 	menu_rects.clear()
@@ -574,6 +591,7 @@ func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: int, face: in
 # ---------------------------------------------------------------- menus
 
 func _input(e: InputEvent) -> void:
+	if upright: return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		if mode == "fight" and touch.seen and Rect2(290, 38, 60, 34).has_point(e.position):
 			_pause()
@@ -638,7 +656,8 @@ func _choose() -> void:
 	Sfx.play("select", 1.4)
 	match mode:
 		"menu":
-			match pick:
+			var id := pick + (1 if phone and pick > 0 else 0)   # phones have no Two players button
+			match id:
 				0, 1:
 					vs_cpu = pick == 0
 					sel = 0
