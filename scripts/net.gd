@@ -16,6 +16,7 @@ var ws: WebSocketPeer
 var side := 0            # 0 made the room, 1 joined it
 var code := ""
 var their_pick := -1
+var their_map := 0       # only the player who made the room sends this
 var tick := 0            # next tick to run
 var mine := {}           # tick -> buttons
 var theirs := {}
@@ -40,6 +41,7 @@ func close() -> void:
 	if ws: ws.close()
 	ws = null
 	their_pick = -1
+	their_map = 0
 
 ## Called when both have picked, and again for nothing else: a rematch keeps counting.
 func begin() -> void:
@@ -106,7 +108,9 @@ func _take(msg: Dictionary) -> void:
 	_heard = Time.get_ticks_msec()
 	match msg.get("t", ""):
 		"start": started.emit(int(msg.seed))
-		"pick": their_pick = clampi(int(msg.d), 0, Tuning.DINOS.size() - 1)
+		"pick":
+			their_pick = clampi(int(msg.d), 0, Tuning.DINOS.size() - 1)
+			their_map = clampi(int(msg.get("m", 0)), 0, Maps.LIST.size() - 1)
 		"in":
 			for b in msg.b:
 				theirs[_received] = int(b)

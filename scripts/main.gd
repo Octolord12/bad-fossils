@@ -21,6 +21,7 @@ var reason := ""
 var paused_from := ""
 var demo := false             # computer against computer, used for testing
 var picks := [0, 1]           # which dino each side plays, see Tuning.DINOS
+var map := 0                  # which arena, see Maps.LIST
 var sel := 0                  # side being picked on the select screen
 
 var fighters: Array[Fighter] = []
@@ -101,10 +102,20 @@ func _build_rocks() -> void:
 		{x = 230.0, w = 180.0, tex = "slab_b", breaks = times[1] * 60, fall = 0.0, vy = 0.0},
 		{x = 450.0, w = 170.0, tex = "slab_a", breaks = times[2] * 60, fall = 0.0, vy = 0.0},
 	]
+	for i in rocks.size():
+		rocks[i].home = rocks[i].x
+		rocks[i].x += _sway(i, 0)
+
+func arena() -> Dictionary:
+	return Maps.LIST[map]
+
+func _sway(i: int, at: int) -> float:
+	return sin(at * 0.018 + i * 2.4) * float(arena().sway)
 
 func start_match() -> void:
 	wins = [0, 0]
 	round_no = 1
+	if rung >= 0: map = Maps.LADDER[rung]
 	start_round()
 
 func start_round() -> void:
@@ -138,7 +149,7 @@ func start_round() -> void:
 	drop_bone(Vector2(320, 40), Vector2.ZERO, -1)
 	fight_ticks = 0
 	next_bone = 420
-	next_meteor = Tuning.METEORS_FROM * 60
+	next_meteor = int(arena().bombs) * 60
 	hitstop = 0
 	shake = 0.0
 	winner = -1
@@ -154,7 +165,7 @@ func set_mode(m: String) -> void:
 
 func _physics_process(_d: float) -> void:
 	ticks += 1
-	if not online or mode in ["lobby", "select"]: clock += 1
+	if not online or mode in ["lobby", "select", "map"]: clock += 1
 	net.poll()
 	touch.visible = touch.seen and (vs_cpu or online) and mode in ["intro", "fight"] and not leaving
 	var win := DisplayServer.window_get_size()
@@ -168,7 +179,7 @@ func _physics_process(_d: float) -> void:
 	if online:
 		if mode == "select":
 			if chosen and net.their_pick >= 0: _start_online()
-		elif mode != "lobby": _online_step()
+		elif mode not in ["lobby", "map"]: _online_step()
 		return
 	_step_mode([])
 
@@ -212,7 +223,7 @@ func _fight_tick(given: Array) -> void:
 	if dead[0] or dead[1]:
 		winner = -1 if dead[0] and dead[1] else (1 if dead[0] else 0)
 		var how: String = fighters[1 - winner].lost_by if winner >= 0 else ""
-		reason = "Swallowed by the tar" if how == "tar" else ("Picked clean to the last bone" if how == "bones" else "Both dinos are gone")
+		reason = "Swallowed by the " + str(arena().pit) if how == "tar" else ("Picked clean to the last bone" if how == "bones" else "Both dinos are gone")
 		_end_round()
 	elif left <= 0:
 		var a := fighters[0].bones
@@ -255,17 +266,37 @@ func nearest_rock(x: float) -> float:
 	return best
 
 func _step_rocks() -> void:
-	for r in rocks:
+	for i in rocks.size():
+		var r: Dictionary = rocks[i]
+		if r.fall == 0.0 and float(arena().sway) > 0.0: _move_rock(i)
+		# Thin ice: every dino standing on it brings the break closer.
+		if r.fall == 0.0 and arena().wear and fight_ticks > 600 and r.breaks > fight_ticks + 150:
+			for f in fighters:
+				if f.state != "dead" and f.on_ground and rock_under(f.position.x) == i: r.breaks -= 1
 		if r.fall == 0.0 and fight_ticks >= r.breaks:
 			r.fall = 0.1
 			shake = 9.0
 			Sfx.play("crack")
-			for i in 16: _fx(Vector2(r.x + randf() * r.w, ROCK_Y + 4), Vector2(randf_range(-2, 2), randf_range(-5, -1)), Color("b87e60"), 4)
+			for k in 16: _fx(Vector2(r.x + randf() * r.w, ROCK_Y + 4), Vector2(randf_range(-2, 2), randf_range(-5, -1)), Color("b87e60"), 4)
 			splash(r.x + 20, 10)
 			splash(r.x + r.w - 20, 10)
 		elif r.fall > 0.0:
 			r.vy += 0.06
 			r.fall += r.vy
+
+## Branches sway. Whatever is on one rides along, and anything down in the pit gets shoved aside.
+func _move_rock(i: int) -> void:
+	var r: Dictionary = rocks[i]
+	var nx: float = r.home + _sway(i, fight_ticks)
+	var dx: float = nx - r.x
+	var riders := fighters.filter(func(f: Fighter): return f.on_ground and f.position.y <= ROCK_Y + 1 and rock_under(f.position.x) == i)
+	var lying := bones.filter(func(b): return b.v == Vector2.ZERO and b.p.y < ROCK_Y and rock_under(b.p.x) == i)
+	r.x = nx
+	for f in riders: f.position.x = clampf(f.position.x + dx, 24.0, 616.0)
+	for b in lying: b.p.x = clampf(b.p.x + dx, 24.0, 616.0)
+	for f in fighters:
+		if f.position.y > ROCK_Y + 8 and rock_under(f.position.x) == i:
+			f.position.x = clampf(r.x - 1.0 if f.position.x < r.x + r.w * 0.5 else r.x + r.w + 1.0, 24.0, 616.0)
 
 # ---------------------------------------------------------------- bones
 
@@ -352,7 +383,7 @@ func _step_meteors() -> void:
 	next_meteor -= 1
 	if next_meteor <= 0 and fight_ticks < Tuning.ROUND_SECONDS * 60 - 90:
 		var late := float(fight_ticks) / (Tuning.ROUND_SECONDS * 60)
-		next_meteor = int(lerpf(230, 90, clampf((late - 0.45) * 2.0, 0, 1)))
+		next_meteor = int(lerpf(230, 90, clampf((late - 0.45) * 2.0, 0, 1)) * float(arena().often))
 		var x := rng.randf_range(50, 590)
 		if rng.randf() < 0.55: x = clampf(fighters[rng.randi() % 2].position.x + rng.randf_range(-40, 40), 50, 590)
 		meteors.append({x = x, y = -30.0, wait = 62})
@@ -384,7 +415,7 @@ func burst(p: Vector2, dir: int, n: int) -> void:
 	for i in n: _fx(p, Vector2(dir * randf_range(0.5, 5), randf_range(-4, 2)), [CREAM, HOT, Color("ae2334")][i % 3], 4 if i % 2 else 2)
 
 func splash(x: float, n: int) -> void:
-	for i in n: _fx(Vector2(x + randf_range(-22, 22), TAR_Y), Vector2(randf_range(-2, 2), randf_range(-5, -1.5)), Color("3a2a52") if i % 3 else Color("6b5490"), 4)
+	for i in n: _fx(Vector2(x + randf_range(-22, 22), TAR_Y), Vector2(randf_range(-2, 2), randf_range(-5, -1.5)), Maps.SPLASH[map][0 if i % 3 else 1], 4)
 
 func say(f: Fighter, text: String) -> void:
 	words.append({who = f, text = text, age = 0})
@@ -403,14 +434,12 @@ func _step_words() -> void:
 # ---------------------------------------------------------------- painting
 
 func doom() -> float:
-	if mode in ["menu", "help", "select", "lobby"] or (mode == "paused" and fighters.is_empty()): return 0.42
+	if mode in ["menu", "help", "select", "map", "lobby"] or (mode == "paused" and fighters.is_empty()): return 0.42
 	return clampf(float(fight_ticks) / (Tuning.ROUND_SECONDS * 60), 0, 1)
 
 func _paint_back(c: CanvasItem) -> void:
 	var d := doom()
-	c.draw_rect(Rect2(-40, -40, 720, 440), Color("22183e"))
-	c.draw_texture(art.sky_dusk, Vector2.ZERO)
-	c.draw_texture(art.sky_doom, Vector2.ZERO, Color(1, 1, 1, smoothstep(0.45, 0.95, d)))
+	Maps.paint_back(c, self, map, d)
 	# The asteroid only ever gets closer.
 	var k := pow(d, 2.2)
 	var s := lerpf(0.55, 5.2, k)
@@ -418,7 +447,7 @@ func _paint_back(c: CanvasItem) -> void:
 	if mode == "impact":
 		s = lerpf(5.2, 16.0, minf(1.0, clock / 22.0))
 		at.y += clock * 5
-	if mode in ["menu", "help", "select", "lobby"]:
+	if mode in ["menu", "help", "select", "map", "lobby"]:
 		s = 2.2
 		at = Vector2(548, 84)
 	for i in 5:
@@ -426,15 +455,14 @@ func _paint_back(c: CanvasItem) -> void:
 		c.draw_circle(tail, s * (24 - i * 4), Color(1, 0.55, 0.25, 0.13))
 	c.draw_circle(at, s * 36, Color(1, 0.6, 0.25, 0.16))
 	c.draw_texture_rect(art.asteroid, Rect2((at - Vector2(32, 32) * s).round(), (Vector2(64, 64) * s).round()), false)
-	c.draw_texture(art.mountains, Vector2.ZERO)
-	c.draw_texture(art.jungle, Vector2.ZERO)
+	Maps.paint_scenery(c, self, map)
 	c.draw_rect(Rect2(-40, 298, 720, 100), Color("22183e"))
 	for r in rocks:
 		if r.fall > 70: continue
 		var shiver := 0.0
 		var left: int = r.breaks - fight_ticks
 		if mode == "fight" and r.fall == 0.0 and left < 150: shiver = 2.0 if int(ticks / 3) % 2 else 0.0
-		c.draw_texture(art[r.tex], Vector2(r.x + shiver, ROCK_Y - 2 + r.fall))
+		Maps.paint_rock(c, self, map, r, r.x + shiver, ROCK_Y - 2 + r.fall, left)
 	for m in meteors:
 		if int(ticks / 5) % 2 or m.wait < 20:
 			var y := floor_at(m.x)
@@ -461,21 +489,11 @@ func _paint_front(c: CanvasItem) -> void:
 	for m in meteors:
 		if m.wait == 0:
 			c.draw_texture_rect(art.meteor, Rect2(m.x + (TAR_Y - m.y) * 0.25 - 14, m.y - 14, 28, 28), false)
-	# Tar covers anything that has sunk below the surface.
-	c.draw_rect(Rect2(-40, TAR_Y, 720, 100), DARK)
-	for x in range(-8, 648, 8):
-		var up := 2.0 if sin(x * 0.045 + ticks * 0.03) > 0.25 else 0.0
-		c.draw_rect(Rect2(x, TAR_Y - up, 8, 2 + up), Color("4a3768"))
-	for i in 14:
-		var x := fmod(i * 97.0 + ticks * (0.1 + (i % 3) * 0.06), 680.0) - 20
-		c.draw_rect(Rect2(roundf(x), 310 + (i * 17) % 44, 18 + (i % 4) * 10, 2), Color("35264f"))
-	for i in 6:
-		var phase := fmod(ticks * 0.012 + i * 0.37, 1.0)
-		var bx := 60 + fmod(i * 191.0 + floorf(ticks * 0.012 + i * 0.37) * 73.0, 530.0)
-		if phase < 0.5: c.draw_circle(Vector2(bx, TAR_Y + 1), 2 + phase * 9, Color("4a3768"))
+	# The pit covers anything that has sunk below the surface.
+	Maps.paint_pit(c, self, map, TAR_Y)
 	# Rock faces poke up in front of the tar line.
 	for r in rocks:
-		if r.fall == 0.0: c.draw_rect(Rect2(r.x + 4, TAR_Y + 6, r.w - 8, 2), Color("4a3768"))
+		if r.fall == 0.0: c.draw_rect(Rect2(r.x + 4, TAR_Y + 6, r.w - 8, 2), Maps.PIT[map][1])
 	for b in bits_fx:
 		c.draw_rect(Rect2(b.p.round(), Vector2(b.s, b.s)), b.c)
 	for f in fighters:
@@ -507,7 +525,7 @@ func _text(c: CanvasItem, s: String, p: Vector2, fs: int, col := CREAM, align :=
 	c.draw_string(f, p, s, 0, -1, fs, col)
 
 func _paint_hud(c: CanvasItem) -> void:
-	if mode in ["menu", "help", "select", "lobby"] or fighters.is_empty():
+	if mode in ["menu", "help", "select", "map", "lobby"] or fighters.is_empty():
 		_paint_menu(c)
 		return
 	for i in 2:
@@ -604,6 +622,9 @@ func _paint_menu(c: CanvasItem) -> void:
 	if mode == "lobby":
 		_paint_lobby(c)
 		return
+	if mode == "map":
+		_paint_maps(c)
+		return
 	if mode == "help":
 		c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.88))
 		_text(c, "How to play", Vector2(24, 40), 32)
@@ -651,6 +672,38 @@ func _paint_select(c: CanvasItem) -> void:
 	_button(c, Rect2(20, 318, 120, 28), "Leave" if online else "Back", pick == Tuning.DINOS.size())
 	_text(c, "Arrows or A D, then Enter or click", Vector2(620, 338), 16, CREAM, 2, font)
 
+## The arena behind the cards changes to whichever one is highlighted.
+func _paint_maps(c: CanvasItem) -> void:
+	_text(c, "Pick the arena", Vector2(320, 44), 32, CREAM, 1)
+	for i in Maps.LIST.size():
+		var r := Rect2(17 + i * 154, 66, 144, 58)
+		var on := i == pick
+		menu_rects.append(r)
+		c.draw_rect(r.grow(3), HOT if on else Color("3a2a52"))
+		c.draw_rect(r, Color("2a1c40"))
+		_text(c, Maps.LIST[i].name, Vector2(r.get_center().x, 92), 16, HOT if on else CREAM, 1)
+		_text(c, Maps.LIST[i].blurb, Vector2(r.get_center().x, 112), 8, CREAM, 1, font)
+	_button(c, Rect2(20, 318, 120, 28), "Back", pick == Maps.LIST.size())
+
+func _show_map(i: int) -> void:
+	if i >= Maps.LIST.size() or i == map: return
+	map = i
+	_build_still()
+
+## Platforms for a preview. It leaves rng alone so two online games stay in step.
+func _build_still() -> void:
+	for i in rocks.size():
+		var r: Dictionary = rocks[i]
+		r.fall = 0.0
+		r.vy = 0.0
+		r.x = r.home + _sway(i, 0)
+
+func _open_maps() -> void:
+	set_mode("map")
+	menu_rects.clear()
+	pick = map
+	_build_still()
+
 const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Erase", "0", "Back"]
 
 func _paint_lobby(c: CanvasItem) -> void:
@@ -692,13 +745,16 @@ func _input(e: InputEvent) -> void:
 				return
 	elif e is InputEventMouseMotion and _in_menu():
 		for i in menu_rects.size():
-			if menu_rects[i].has_point(e.position): pick = i
+			if menu_rects[i].has_point(e.position):
+				pick = i
+				if mode == "map": _show_map(i)
 	elif (e is InputEventKey and e.pressed and not e.echo) or (e is InputEventJoypadButton and e.pressed):
 		var code: int = e.physical_keycode if e is InputEventKey else -1
 		var joy: int = e.button_index if e is InputEventJoypadButton else -1
 		if mode == "lobby" and lobby == "join" and _type(code): return
 		if code == KEY_ESCAPE or joy == JOY_BUTTON_START:
 			if mode == "lobby": _lobby_back()
+			elif mode == "map": _back()
 			elif online and mode != "select":
 				if leaving: leaving = false
 				else: _ask_leave()
@@ -717,17 +773,22 @@ func _notification(what: int) -> void:
 
 ## One step back: from the rival pick to your pick, otherwise to the main page.
 func _back() -> void:
-	if mode == "select" and sel == 1:
+	if mode == "map":
+		set_mode("select")
+		if not online: sel = 1
+		pick = picks[net.side if online else 1]
+	elif mode == "select" and sel == 1:
 		sel = 0
 		pick = picks[0]
 	else: set_mode("menu")
 
 func _in_menu() -> bool:
-	return leaving or mode in ["menu", "help", "select", "paused", "lobby"] or (mode == "result" and clock > 30)
+	return leaving or mode in ["menu", "help", "select", "map", "paused", "lobby"] or (mode == "result" and clock > 30)
 
 func _nudge(by: int) -> void:
 	if menu_rects.is_empty(): return
 	pick = posmod(pick + by, menu_rects.size())
+	if mode == "map": _show_map(pick)
 	Sfx.play("select")
 
 func _pause() -> void:
@@ -748,6 +809,7 @@ func _to_menu() -> void:
 	meteors.clear()
 	words.clear()
 	fight_ticks = 0
+	map = 0
 	_build_rocks()
 	set_mode("menu")
 
@@ -783,14 +845,27 @@ func _choose() -> void:
 				else: _back()
 			elif online:
 				if not chosen:
-					chosen = true
 					picks[net.side] = pick
-					net.send({t = "pick", d = pick})
+					if net.side == 0: _open_maps()     # whoever made the room picks the arena
+					else:
+						chosen = true
+						net.send({t = "pick", d = pick})
 			else:
 				picks[sel] = pick
 				if sel == 0 and rung < 0:
 					sel = 1
 					pick = picks[1]
+				elif rung >= 0: start_match()
+				else: _open_maps()
+		"map":
+			if pick >= Maps.LIST.size(): _back()
+			else:
+				_show_map(pick)
+				if online:
+					chosen = true
+					set_mode("select")
+					pick = picks[0]
+					net.send({t = "pick", d = picks[0], m = map})
 				else: start_match()
 		"help": set_mode("menu")
 		"paused":
@@ -857,6 +932,7 @@ func _room_ready(seed_value: int) -> void:
 	chosen = false
 	vs_cpu = false
 	rung = -1
+	map = 0
 	rng.seed = seed_value
 	notice = ""
 	sel = 0
@@ -870,6 +946,7 @@ func _online_failed(why: String) -> void:
 
 func _start_online() -> void:
 	picks[1 - net.side] = net.their_pick
+	if net.side == 1: map = net.their_map
 	net.begin()
 	want_next = false
 	stalled = 0
@@ -915,7 +992,7 @@ func _online_tick() -> void:
 	if not net.check(_state_hash()): _online_failed("The two games got out of step")
 
 func _state_hash() -> int:
-	var seen := [mode, fight_ticks, hitstop, wins, rng.state]
+	var seen := [mode, map, fight_ticks, hitstop, wins, rng.state]
 	for f in fighters: seen.append_array([f.position, f.bones, f.sink, f.crack, f.state])
-	for r in rocks: seen.append(r.fall)
+	for r in rocks: seen.append_array([r.fall, r.x, r.breaks])
 	return str(seen).hash()

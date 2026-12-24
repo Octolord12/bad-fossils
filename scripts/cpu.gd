@@ -22,6 +22,9 @@ func think(me: Fighter, foe: Fighter, game) -> int:
 	if clock <= 0:
 		clock = REACT[level] + randi() % 6
 		_decide(me, foe, game)
+	# On ice, start braking before the slide carries it off the edge.
+	if game.arena().grip < 0.3 and me.on_ground and not me.in_tar() and absf(me.vel.x) > 1.0 and game.rock_under(me.position.x + me.vel.x * 14.0) < 0 and not tap & Pad.JUMP:
+		return (Pad.LEFT if me.vel.x > 0 else Pad.RIGHT) | tap
 	return hold | tap
 
 func _decide(me: Fighter, foe: Fighter, game) -> void:

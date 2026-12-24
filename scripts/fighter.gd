@@ -153,7 +153,7 @@ func step(bits: int) -> void:
 			vel.x = -face * Tuning.DODGE.speed * (1.0 - float(t) / Tuning.DODGE.time) * (1.0 - 0.4 * sink)
 			if t >= Tuning.DODGE.time: go("free")
 		"stun":
-			vel.x *= 0.92
+			vel.x *= 0.97 if game.arena().grip < 0.3 and not in_tar() else 0.92
 			if t >= stun_for and on_ground: go("free")
 		"land":
 			vel.x *= 0.75
@@ -173,7 +173,7 @@ func _free(dir: int) -> void:
 		var sp: float = Tuning.SPEED[size] * kind().speed
 		if walk_ticks > 16 and dir == face: sp *= Tuning.RUN_BONUS
 		if in_tar(): sp *= 0.78 - 0.45 * sink
-		vel.x = move_toward(vel.x, dir * sp, 0.55)
+		vel.x = move_toward(vel.x, dir * sp, 0.55 if in_tar() else float(game.arena().grip))
 		if pressed(Pad.JUMP):
 			if stuck(): _struggle()
 			else:
@@ -379,7 +379,7 @@ func _sinking(dir: int) -> void:
 		var moving := dir != 0 and state == "free"
 		var rate: float = Tuning.SINK_MOVING[size] if moving else Tuning.SINK_IDLE[size]
 		if state == "dead": rate = 0.35
-		else: rate *= kind().sink
+		else: rate *= kind().sink * float(game.arena().sink)
 		sink = minf(1.0, sink + rate / 60.0)
 		if sink >= 1.0 and state != "dead": die("tar")
 	elif on_ground:
