@@ -18,6 +18,7 @@ var face := 1
 var bones := 3
 var size := 0                 # 0, 1, 2
 var giant := false             # the ladder boss is always drawn huge
+var friend := false            # story finale: stands with you, can't be hurt
 var crack := 0.0              # at 100 a bone pops off
 var sink := 0.0               # 0 = standing on top, 1 = gone
 var state := "free"           # free light heavy ready pounce dive roar throw dodge stun land dead
@@ -301,6 +302,7 @@ func _touch(a: Dictionary, reach: int, tall: int) -> bool:
 	return true
 
 func take_hit(a: Dictionary, dir: int, p: float) -> void:
+	if friend: return
 	combo += 1
 	combo_clock = 50
 	crack += a.crack * p * kind().armor
@@ -399,6 +401,7 @@ func _sinking(dir: int) -> void:
 		if state == "dead": rate = 0.35
 		else: rate *= kind().sink * float(game.arena().sink)
 		sink = minf(1.0, sink + rate / 60.0)
+		if friend: sink = minf(sink, 0.55)
 		if sink >= 1.0 and state != "dead": die("tar")
 	elif on_ground:
 		sink = maxf(0.0, sink - 0.06)
