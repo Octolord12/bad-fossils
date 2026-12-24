@@ -21,6 +21,7 @@ var reason := ""
 var paused_from := ""
 var demo := false             # computer against computer, used for testing
 var picks := [0, 1]           # which dino each side plays, see Tuning.DINOS
+var sel := 0                  # side being picked on the select screen
 
 var fighters: Array[Fighter] = []
 var cpus := [Cpu.new(), Cpu.new()]
@@ -351,7 +352,7 @@ func _step_words() -> void:
 # ---------------------------------------------------------------- painting
 
 func doom() -> float:
-	if mode in ["menu", "help"] or (mode == "paused" and fighters.is_empty()): return 0.42
+	if mode in ["menu", "help", "select"] or (mode == "paused" and fighters.is_empty()): return 0.42
 	return clampf(float(fight_ticks) / (Tuning.ROUND_SECONDS * 60), 0, 1)
 
 func _paint_back(c: CanvasItem) -> void:
@@ -366,7 +367,7 @@ func _paint_back(c: CanvasItem) -> void:
 	if mode == "impact":
 		s = lerpf(5.2, 16.0, minf(1.0, clock / 22.0))
 		at.y += clock * 5
-	if mode in ["menu", "help"]:
+	if mode in ["menu", "help", "select"]:
 		s = 2.2
 		at = Vector2(548, 84)
 	for i in 5:
@@ -448,7 +449,7 @@ func _text(c: CanvasItem, s: String, p: Vector2, fs: int, col := CREAM, align :=
 	c.draw_string(f, p, s, 0, -1, fs, col)
 
 func _paint_hud(c: CanvasItem) -> void:
-	if mode in ["menu", "help"] or fighters.is_empty():
+	if mode in ["menu", "help", "select"] or fighters.is_empty():
 		_paint_menu(c)
 		return
 	for i in 2:
@@ -512,11 +513,13 @@ func _button(c: CanvasItem, r: Rect2, label: String, on: bool) -> void:
 	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, 6)).round(), label, 0, -1, 16, DARK if on else CREAM)
 
 func menu_items() -> Array:
-	var who := ["You: ", "Rival: "]
-	return ["Fight the computer", who[0] + Tuning.DINOS[picks[0]].name, who[1] + Tuning.DINOS[picks[1]].name, "Computer: " + ["easy", "normal", "hard"][level], "Two players", "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
+	return ["Fight the computer", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
 
 func _paint_menu(c: CanvasItem) -> void:
 	menu_rects.clear()
+	if mode == "select":
+		_paint_select(c)
+		return
 	if mode == "help":
 		c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.88))
 		_text(c, "How to play", Vector2(24, 40), 32)
@@ -538,6 +541,30 @@ func _paint_menu(c: CanvasItem) -> void:
 	var items := menu_items()
 	for i in items.size(): _button(c, Rect2(26, 112 + i * 31, 236, 26), items[i], i == pick)
 	_text(c, "Raptor art by Pixramen", Vector2(628, 350), 8, CREAM, 2, font)
+
+const ABOUT := [["Quick and balanced", "Leap: pounce"], ["Tough but slow", "Leap: horn charge"], ["Hits hardest, sinks fast", "Leap: ground stomp"]]
+
+## One card per dino. You pick first, then the other side.
+func _paint_select(c: CanvasItem) -> void:
+	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.8))
+	var title := "Pick your dino" if sel == 0 else "Pick your rival"
+	if not vs_cpu: title = "Player %d, pick" % (sel + 1)
+	_text(c, title, Vector2(320, 44), 32, TEAM[sel], 1)
+	for i in Tuning.DINOS.size():
+		var r := Rect2(20 + i * 204, 60, 192, 240)
+		var on := i == pick
+		var cx := r.get_center().x
+		menu_rects.append(r)
+		c.draw_rect(r.grow(3), HOT if on else Color("3a2a52"))
+		c.draw_rect(r, Color("2a1c40"))
+		var fr: int = 2 + int(ticks / 6) % 6 if on else int(ticks / 24) % 2
+		_dino(c, art[Tuning.DINOS[i].art + str(sel + 1)], fr, Vector2(cx, 172), 2, 1)
+		_text(c, Tuning.DINOS[i].name, Vector2(cx, 204), 16, HOT if on else CREAM, 1)
+		for k in 2: _text(c, ABOUT[i][k], Vector2(cx, 228 + k * 18), 8, CREAM, 1, font)
+		if sel == 1 and picks[0] == i:
+			_text(c, "Your pick" if vs_cpu else "Player 1", Vector2(cx, 286), 8, TEAM[0], 1, font)
+	_button(c, Rect2(20, 318, 120, 28), "Back", pick == Tuning.DINOS.size())
+	_text(c, "Arrows or A D, then Enter or click", Vector2(620, 338), 16, CREAM, 2, font)
 
 func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: int, face: int) -> void:
 	c.draw_set_transform(at, 0, Vector2(face, 1))
@@ -566,18 +593,25 @@ func _input(e: InputEvent) -> void:
 		if code == KEY_ESCAPE or joy == JOY_BUTTON_START:
 			if mode == "paused": mode = paused_from
 			elif mode in ["fight", "intro"]: _pause()
-			elif mode == "help": set_mode("menu")
+			elif mode in ["help", "select"]: _back()
 		elif code == KEY_M: Sfx.set_muted(not Sfx.muted)
 		elif not _in_menu(): return
 		elif code in [KEY_UP, KEY_LEFT, KEY_W, KEY_A] or joy in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_LEFT]: _nudge(-1)
 		elif code in [KEY_DOWN, KEY_RIGHT, KEY_S, KEY_D] or joy in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_RIGHT]: _nudge(1)
-		elif code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER] or joy == JOY_BUTTON_A: _choose()
+		elif code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER] or joy == JOY_BUTTON_A or (mode == "select" and code in [KEY_F, KEY_J]): _choose()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode == "fight" and not demo: _pause()
 
+## One step back: from the rival pick to your pick, otherwise to the main page.
+func _back() -> void:
+	if mode == "select" and sel == 1:
+		sel = 0
+		pick = picks[0]
+	else: set_mode("menu")
+
 func _in_menu() -> bool:
-	return mode in ["menu", "help", "paused"] or (mode == "result" and clock > 30)
+	return mode in ["menu", "help", "select", "paused"] or (mode == "result" and clock > 30)
 
 func _nudge(by: int) -> void:
 	if menu_rects.is_empty(): return
@@ -605,13 +639,22 @@ func _choose() -> void:
 	match mode:
 		"menu":
 			match pick:
-				0, 4:
+				0, 1:
 					vs_cpu = pick == 0
-					start_match()
-				1, 2: picks[pick - 1] = (picks[pick - 1] + 1) % Tuning.DINOS.size()
-				3: level = (level + 1) % 3
-				5: set_mode("help")
-				6: Sfx.set_muted(not Sfx.muted)
+					sel = 0
+					set_mode("select")
+					pick = picks[0]
+				2: level = (level + 1) % 3
+				3: set_mode("help")
+				4: Sfx.set_muted(not Sfx.muted)
+		"select":
+			if pick >= Tuning.DINOS.size(): _back()
+			else:
+				picks[sel] = pick
+				if sel == 0:
+					sel = 1
+					pick = picks[1]
+				else: start_match()
 		"help": set_mode("menu")
 		"paused":
 			if pick == 0: mode = paused_from
