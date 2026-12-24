@@ -45,6 +45,9 @@ var art := {}
 var menu_rects := []
 var phone := OS.has_feature("web_ios") or OS.has_feature("web_android") or (OS.has_feature("web_macos") and DisplayServer.is_touchscreen_available())   # iPads say they are Macs
 var upright := false            # a phone held upright
+var rung := -1                  # which arcade ladder fight, -1 when not on the ladder
+const RUNGS := [[0, 0], [1, 1], [2, 2], [2, 2]]   # [rival dino, how smart], the last is the boss
+const BOSS_BONES := 6
 
 func _ready() -> void:
 	randomize()
@@ -100,11 +103,19 @@ func start_round() -> void:
 		var f := Fighter.new()
 		f.z_index = 10 + i
 		world.add_child(f)
+		var boss := i == 1 and rung == RUNGS.size() - 1
 		f.dino = picks[i]
+		if i == 1 and rung >= 0: f.dino = RUNGS[rung][0]
+		f.giant = boss
 		f.setup(self, i, 105.0 if i == 0 else 535.0)
+		if boss:
+			f.bones = BOSS_BONES
+			f.size = 1
+			f.self_modulate = Color(1.0, 0.55, 0.5)
 		fighters.append(f)
 		cpus[i] = Cpu.new()
 		cpus[i].level = level
+		if rung >= 0: cpus[i].level = RUNGS[rung][1]
 	fighters[0].foe = fighters[1]
 	fighters[1].foe = fighters[0]
 	drop_bone(Vector2(320, 40), Vector2.ZERO, -1)
@@ -189,8 +200,12 @@ func _end_round() -> void:
 	if winner >= 0: wins[winner] += 1
 	set_mode("result")
 
+## Ladder fights are a single round.
+func needed() -> int:
+	return 1 if rung >= 0 else Tuning.ROUNDS_TO_WIN
+
 func match_over() -> bool:
-	return maxi(wins[0], wins[1]) >= Tuning.ROUNDS_TO_WIN
+	return maxi(wins[0], wins[1]) >= needed()
 
 # ---------------------------------------------------------------- rocks
 
@@ -470,7 +485,7 @@ func _paint_hud(c: CanvasItem) -> void:
 	for i in 2:
 		var f := fighters[i]
 		var right := i == 1
-		var label: String = ("Computer" if demo else "Player 1") if i == 0 else ("Computer" if vs_cpu else "Player 2")
+		var label: String = ("Computer" if demo else "Player 1") if i == 0 else ("Boss" if rung == RUNGS.size() - 1 else ("Computer" if vs_cpu else "Player 2"))
 		var x := 628.0 if right else 12.0
 		_text(c, label, Vector2(x, 20), 16, TEAM[i], 2 if right else 0)
 		for b in f.bones:
@@ -486,7 +501,7 @@ func _paint_hud(c: CanvasItem) -> void:
 		if right: fill.position.x = bar.end.x - fill.size.x
 		c.draw_rect(fill, Color("ff5a36") if f.crack > 60 else HOT)
 		_text(c, Tuning.SIZE_NAME[f.size], Vector2(x, bar.end.y + 13), 8, CREAM, 2 if right else 0, font)
-		for w in Tuning.ROUNDS_TO_WIN:
+		for w in needed():
 			var px := 278 - w * 16 if not right else 354 + w * 16
 			c.draw_rect(Rect2(px - 2, 10, 12, 12), DARK)
 			c.draw_rect(Rect2(px, 12, 8, 8), TEAM[i] if wins[i] > w else Color("5b4a6e"))
@@ -494,7 +509,9 @@ func _paint_hud(c: CanvasItem) -> void:
 	_text(c, str(left), Vector2(320, 34), 32, HOT if left > 10 or int(ticks / 8) % 2 else Color("ff5a36"), 1)
 	match mode:
 		"intro":
-			_text(c, "Round %d" % round_no, Vector2(320, 150), 48, CREAM, 1)
+			var head := "Round %d" % round_no
+			if rung >= 0: head = "Boss fight!" if rung == RUNGS.size() - 1 else "Fight %d of %d" % [rung + 1, RUNGS.size()]
+			_text(c, head, Vector2(320, 150), 48, CREAM, 1)
 			_text(c, "Be the heaviest when it lands", Vector2(320, 180), 16, HOT, 1)
 		"fight":
 			if fight_ticks < 40: _text(c, "Fight!", Vector2(320, 150), 48, HOT, 1)
@@ -504,10 +521,18 @@ func _paint_hud(c: CanvasItem) -> void:
 			c.draw_rect(Rect2(0, 0, 640, 360), Color(1, 0.97, 0.88, a))
 		"result":
 			var who := "Nobody" if winner < 0 else (("Player 1" if not demo else "Green") if winner == 0 else ("Computer" if vs_cpu else "Player 2"))
+			var head := "%s wins the %s" % [who, "fight" if rung >= 0 else ("match" if match_over() else "round")]
+			var again := "Rematch"
+			if rung >= 0 and match_over():
+				if winner != 0: again = "Try again"
+				elif rung == RUNGS.size() - 1:
+					head = "You beat the ladder!"
+					again = "Play again"
+				else: again = "Next fight"
 			c.draw_rect(Rect2(0, 100, 640, 128), Color(0.11, 0.06, 0.15, 0.82))
-			_text(c, "%s wins the %s" % [who, "match" if match_over() else "round"], Vector2(320, 142), 32, CREAM if winner < 0 else TEAM[winner], 1)
+			_text(c, head, Vector2(320, 142), 32, CREAM if winner < 0 else TEAM[winner], 1)
 			_text(c, reason, Vector2(320, 166), 16, HOT, 1)
-			_buttons(c, ["Rematch", "Menu"] if match_over() else ["Next round"], 200, true)
+			_buttons(c, [again, "Menu"] if match_over() else ["Next round"], 200, true)
 		"paused":
 			c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.7))
 			_text(c, "Paused", Vector2(320, 120), 48, CREAM, 1)
@@ -528,8 +553,8 @@ func _button(c: CanvasItem, r: Rect2, label: String, on: bool) -> void:
 	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, 6)).round(), label, 0, -1, 16, DARK if on else CREAM)
 
 func menu_items() -> Array:
-	var items := ["Fight the computer", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
-	if phone: items.remove_at(1)   # two players share one keyboard
+	var items := ["Arcade ladder", "Fight the computer", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
+	if phone: items.remove_at(2)   # two players share one keyboard
 	return items
 
 func _paint_menu(c: CanvasItem) -> void:
@@ -656,21 +681,22 @@ func _choose() -> void:
 	Sfx.play("select", 1.4)
 	match mode:
 		"menu":
-			var id := pick + (1 if phone and pick > 0 else 0)   # phones have no Two players button
+			var id := pick + (1 if phone and pick > 1 else 0)   # phones have no Two players button
 			match id:
-				0, 1:
-					vs_cpu = pick == 0
+				0, 1, 2:
+					vs_cpu = id != 2
+					rung = 0 if id == 0 else -1
 					sel = 0
 					set_mode("select")
 					pick = picks[0]
-				2: level = (level + 1) % 3
-				3: set_mode("help")
-				4: Sfx.set_muted(not Sfx.muted)
+				3: level = (level + 1) % 3
+				4: set_mode("help")
+				5: Sfx.set_muted(not Sfx.muted)
 		"select":
 			if pick >= Tuning.DINOS.size(): _back()
 			else:
 				picks[sel] = pick
-				if sel == 0:
+				if sel == 0 and rung < 0:
 					sel = 1
 					pick = picks[1]
 				else: start_match()
@@ -683,5 +709,7 @@ func _choose() -> void:
 			if not match_over():
 				round_no += 1
 				start_round()
-			elif pick == 0: start_match()
+			elif pick == 0:
+				if rung >= 0 and winner == 0: rung = (rung + 1) % RUNGS.size()
+				start_match()
 			else: _to_menu()

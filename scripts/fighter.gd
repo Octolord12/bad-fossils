@@ -17,6 +17,7 @@ var vel := Vector2.ZERO
 var face := 1
 var bones := 3
 var size := 0                 # 0, 1, 2
+var giant := false             # the ladder boss is always drawn huge
 var crack := 0.0              # at 100 a bone pops off
 var sink := 0.0               # 0 = standing on top, 1 = gone
 var state := "free"           # free light heavy ready pounce dive roar throw dodge stun land dead
@@ -51,7 +52,7 @@ func kind() -> Dictionary:
 	return Tuning.DINOS[dino]
 
 func px() -> int:
-	return size + 2
+	return 4 if giant else size + 2
 
 func hurtbox() -> Rect2:
 	var s := px()
