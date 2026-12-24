@@ -49,8 +49,25 @@ var rung := -1                  # which arcade ladder fight, -1 when not on the 
 const RUNGS := [[0, 0], [1, 1], [2, 2], [2, 2]]   # [rival dino, how smart], the last is the boss
 const BOSS_BONES := 6
 
+var rng := RandomNumberGenerator.new()   # anything that changes the fight, so both online games agree
+var net: Net
+var online := false
+var lobby := ""                 # online screens: choose join wait
+var typed := ""                 # room code being typed
+var notice := ""                # why online play stopped
+var chosen := false             # my dino is picked, waiting for theirs
+var leaving := false            # the leave-the-match box is open
+var want_next := false
+var stalled := 0                # frames since the online fight last moved
+var ready_next := [false, false]
+
 func _ready() -> void:
 	randomize()
+	rng.randomize()
+	net = Net.new()
+	add_child(net)
+	net.started.connect(_room_ready)
+	net.failed.connect(_online_failed)
 	for f: FontFile in [font, bold]:
 		f.antialiasing = TextServer.FONT_ANTIALIASING_NONE
 		f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
@@ -78,7 +95,7 @@ func _layer(parent: Node, paint: Callable, z: int) -> void:
 
 func _build_rocks() -> void:
 	var times := [Tuning.ROCK_BREAKS[0], Tuning.ROCK_BREAKS[2], Tuning.ROCK_BREAKS[1]]
-	if randf() < 0.5: times.reverse()
+	if rng.randf() < 0.5: times.reverse()
 	rocks = [
 		{x = 20.0, w = 170.0, tex = "slab_a", breaks = times[0] * 60, fall = 0.0, vy = 0.0},
 		{x = 230.0, w = 180.0, tex = "slab_b", breaks = times[1] * 60, fall = 0.0, vy = 0.0},
@@ -137,16 +154,26 @@ func set_mode(m: String) -> void:
 
 func _physics_process(_d: float) -> void:
 	ticks += 1
-	clock += 1
-	touch.visible = touch.seen and vs_cpu and mode in ["intro", "fight"]
+	if not online or mode in ["lobby", "select"]: clock += 1
+	net.poll()
+	touch.visible = touch.seen and (vs_cpu or online) and mode in ["intro", "fight"] and not leaving
 	var win := DisplayServer.window_get_size()
 	upright = phone and win.y > win.x
 	if upright:
 		touch.visible = false
-		if mode in ["fight", "intro"]: _pause()
+		if mode in ["fight", "intro"] and not online: _pause()
 	shake = maxf(0.0, shake * 0.86 - 0.05)
 	world.position = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)).round() if mode != "paused" else Vector2.ZERO
 	if mode == "paused": return
+	if online:
+		if mode == "select":
+			if chosen and net.their_pick >= 0: _start_online()
+		elif mode != "lobby": _online_step()
+		return
+	_step_mode([])
+
+## One tick of the match. given holds both players' buttons when playing online.
+func _step_mode(given: Array) -> void:
 	match mode:
 		"intro":
 			for f in fighters: f._animate(0)
@@ -155,7 +182,7 @@ func _physics_process(_d: float) -> void:
 			if clock >= 100: set_mode("fight")
 		"fight":
 			if hitstop > 0: hitstop -= 1
-			else: _fight_tick()
+			else: _fight_tick(given)
 		"impact":
 			if clock > 34: _step_fx()
 			if clock == 100: _end_round()
@@ -164,11 +191,12 @@ func _physics_process(_d: float) -> void:
 			for f in fighters: f.step(0) if f.state == "dead" else f._animate(0)
 	if mode != "fight" or hitstop == 0: _step_words()
 
-func _fight_tick() -> void:
+func _fight_tick(given: Array) -> void:
 	fight_ticks += 1
 	for i in 2:
 		var bits: int
-		if demo or (i == 1 and vs_cpu): bits = cpus[i].think(fighters[i], fighters[1 - i], self)
+		if not given.is_empty(): bits = given[i]
+		elif demo or (i == 1 and vs_cpu): bits = cpus[i].think(fighters[i], fighters[1 - i], self)
 		else:
 			bits = Pad.read(i)
 			if i == 0 and vs_cpu: bits |= Pad.read(1) | touch.bits
@@ -242,15 +270,15 @@ func _step_rocks() -> void:
 # ---------------------------------------------------------------- bones
 
 func drop_bone(p: Vector2, v: Vector2, from: int) -> void:
-	bones.append({p = p, v = v, age = 0, from = from, tar = 0.0, spin = randf() * 6.0})
+	bones.append({p = p, v = v, age = 0, from = from, tar = 0.0, spin = rng.randf() * 6.0})
 
 func _step_bones() -> void:
 	if mode == "fight":
 		next_bone -= 1
 		if next_bone <= 0 and bones.size() < 4:
 			next_bone = 480
-			var x := randf_range(70, 570)
-			drop_bone(Vector2(x, TAR_Y), Vector2(randf_range(-0.6, 0.6), -7.5), -1)
+			var x := rng.randf_range(70, 570)
+			drop_bone(Vector2(x, TAR_Y), Vector2(rng.randf_range(-0.6, 0.6), -7.5), -1)
 			splash(x, 12)
 			Sfx.play("splat", 1.3)
 	for b in bones:
@@ -325,8 +353,8 @@ func _step_meteors() -> void:
 	if next_meteor <= 0 and fight_ticks < Tuning.ROUND_SECONDS * 60 - 90:
 		var late := float(fight_ticks) / (Tuning.ROUND_SECONDS * 60)
 		next_meteor = int(lerpf(230, 90, clampf((late - 0.45) * 2.0, 0, 1)))
-		var x := randf_range(50, 590)
-		if randf() < 0.55: x = clampf(fighters[randi() % 2].position.x + randf_range(-40, 40), 50, 590)
+		var x := rng.randf_range(50, 590)
+		if rng.randf() < 0.55: x = clampf(fighters[rng.randi() % 2].position.x + rng.randf_range(-40, 40), 50, 590)
 		meteors.append({x = x, y = -30.0, wait = 62})
 	for m in meteors:
 		if m.wait > 0:
@@ -375,7 +403,7 @@ func _step_words() -> void:
 # ---------------------------------------------------------------- painting
 
 func doom() -> float:
-	if mode in ["menu", "help", "select"] or (mode == "paused" and fighters.is_empty()): return 0.42
+	if mode in ["menu", "help", "select", "lobby"] or (mode == "paused" and fighters.is_empty()): return 0.42
 	return clampf(float(fight_ticks) / (Tuning.ROUND_SECONDS * 60), 0, 1)
 
 func _paint_back(c: CanvasItem) -> void:
@@ -390,7 +418,7 @@ func _paint_back(c: CanvasItem) -> void:
 	if mode == "impact":
 		s = lerpf(5.2, 16.0, minf(1.0, clock / 22.0))
 		at.y += clock * 5
-	if mode in ["menu", "help", "select"]:
+	if mode in ["menu", "help", "select", "lobby"]:
 		s = 2.2
 		at = Vector2(548, 84)
 	for i in 5:
@@ -479,13 +507,14 @@ func _text(c: CanvasItem, s: String, p: Vector2, fs: int, col := CREAM, align :=
 	c.draw_string(f, p, s, 0, -1, fs, col)
 
 func _paint_hud(c: CanvasItem) -> void:
-	if mode in ["menu", "help", "select"] or fighters.is_empty():
+	if mode in ["menu", "help", "select", "lobby"] or fighters.is_empty():
 		_paint_menu(c)
 		return
 	for i in 2:
 		var f := fighters[i]
 		var right := i == 1
 		var label: String = ("Computer" if demo else "Player 1") if i == 0 else ("Boss" if rung == RUNGS.size() - 1 else ("Computer" if vs_cpu else "Player 2"))
+		if online: label = "You" if i == net.side else "Rival"
 		var x := 628.0 if right else 12.0
 		_text(c, label, Vector2(x, 20), 16, TEAM[i], 2 if right else 0)
 		for b in f.bones:
@@ -522,6 +551,8 @@ func _paint_hud(c: CanvasItem) -> void:
 		"result":
 			var who := "Nobody" if winner < 0 else (("Player 1" if not demo else "Green") if winner == 0 else ("Computer" if vs_cpu else "Player 2"))
 			var head := "%s wins the %s" % [who, "fight" if rung >= 0 else ("match" if match_over() else "round")]
+			if online and winner >= 0:
+				head = "%s the %s" % ["You win" if winner == net.side else "Rival wins", "match" if match_over() else "round"]
 			var again := "Rematch"
 			if rung >= 0 and match_over():
 				if winner != 0: again = "Try again"
@@ -532,13 +563,21 @@ func _paint_hud(c: CanvasItem) -> void:
 			c.draw_rect(Rect2(0, 100, 640, 128), Color(0.11, 0.06, 0.15, 0.82))
 			_text(c, head, Vector2(320, 142), 32, CREAM if winner < 0 else TEAM[winner], 1)
 			_text(c, reason, Vector2(320, 166), 16, HOT, 1)
-			_buttons(c, [again, "Menu"] if match_over() else ["Next round"], 200, true)
+			if online:
+				if not leaving: _buttons(c, ["Waiting..." if want_next else (again if match_over() else "Next round"), "Leave"], 200, true)
+			else: _buttons(c, [again, "Menu"] if match_over() else ["Next round"], 200, true)
 		"paused":
 			c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.7))
 			_text(c, "Paused", Vector2(320, 120), 48, CREAM, 1)
 			_buttons(c, ["Resume", "Sound: off" if Sfx.muted else "Sound: on", "Menu"], 170, false)
 	if mode == "fight" and touch.seen:
 		_text(c, "II", Vector2(320, 58), 16, CREAM, 1)
+	if online and stalled > 30 and mode != "result":
+		_text(c, "Waiting for rival...", Vector2(320, 120), 16, HOT, 1)
+	if leaving:
+		c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.7))
+		_text(c, "Leave the match?", Vector2(320, 140), 32, CREAM, 1)
+		_buttons(c, ["Keep playing", "Leave"], 190, true)
 
 func _buttons(c: CanvasItem, items: Array, y: float, row: bool) -> void:
 	menu_rects.clear()
@@ -553,14 +592,17 @@ func _button(c: CanvasItem, r: Rect2, label: String, on: bool) -> void:
 	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, 6)).round(), label, 0, -1, 16, DARK if on else CREAM)
 
 func menu_items() -> Array:
-	var items := ["Arcade ladder", "Fight the computer", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
-	if phone: items.remove_at(2)   # two players share one keyboard
+	var items := ["Arcade ladder", "Fight the computer", "Play online", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
+	if phone: items.remove_at(3)   # two players share one keyboard
 	return items
 
 func _paint_menu(c: CanvasItem) -> void:
 	menu_rects.clear()
 	if mode == "select":
 		_paint_select(c)
+		return
+	if mode == "lobby":
+		_paint_lobby(c)
 		return
 	if mode == "help":
 		c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.88))
@@ -591,6 +633,7 @@ func _paint_select(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.8))
 	var title := "Pick your dino" if sel == 0 else "Pick your rival"
 	if not vs_cpu: title = "Player %d, pick" % (sel + 1)
+	if online: title = "Waiting for rival..." if chosen else "Pick your dino"
 	_text(c, title, Vector2(320, 44), 32, TEAM[sel], 1)
 	for i in Tuning.DINOS.size():
 		var r := Rect2(20 + i * 204, 60, 192, 240)
@@ -603,10 +646,29 @@ func _paint_select(c: CanvasItem) -> void:
 		_dino(c, art[Tuning.DINOS[i].art + str(sel + 1)], fr, Vector2(cx, 172), 2, 1)
 		_text(c, Tuning.DINOS[i].name, Vector2(cx, 204), 16, HOT if on else CREAM, 1)
 		for k in 2: _text(c, ABOUT[i][k], Vector2(cx, 228 + k * 18), 8, CREAM, 1, font)
-		if sel == 1 and picks[0] == i:
+		if sel == 1 and picks[0] == i and not online:
 			_text(c, "Your pick" if vs_cpu else "Player 1", Vector2(cx, 286), 8, TEAM[0], 1, font)
-	_button(c, Rect2(20, 318, 120, 28), "Back", pick == Tuning.DINOS.size())
+	_button(c, Rect2(20, 318, 120, 28), "Leave" if online else "Back", pick == Tuning.DINOS.size())
 	_text(c, "Arrows or A D, then Enter or click", Vector2(620, 338), 16, CREAM, 2, font)
+
+const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Erase", "0", "Back"]
+
+func _paint_lobby(c: CanvasItem) -> void:
+	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.85))
+	_text(c, "Play online", Vector2(320, 44), 32, CREAM, 1)
+	if notice != "": _text(c, notice, Vector2(320, 76), 16, HOT, 1)
+	match lobby:
+		"choose": _buttons(c, ["Create a room", "Join a room", "Back"], 140, false)
+		"wait":
+			_text(c, "Room code", Vector2(320, 120), 16, CREAM, 1)
+			_text(c, net.code, Vector2(320, 180), 48, HOT, 1)
+			_text(c, "Tell your rival. Waiting for them...", Vector2(320, 214), 16, CREAM, 1)
+			_button(c, Rect2(260, 260, 120, 28), "Back", true)
+		"join":
+			if notice == "": _text(c, "Type the room code", Vector2(320, 76), 16, CREAM, 1)
+			_text(c, " ".join((typed + "----").left(4).split("")), Vector2(320, 118), 32, HOT, 1)
+			for i in KEYPAD.size():
+				_button(c, Rect2(170 + (i % 3) * 104, 136 + int(i / 3.0) * 42, 92, 34), KEYPAD[i], i == pick)
 
 func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: int, face: int) -> void:
 	c.draw_set_transform(at, 0, Vector2(face, 1))
@@ -618,8 +680,9 @@ func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: int, face: in
 func _input(e: InputEvent) -> void:
 	if upright: return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		if mode == "fight" and touch.seen and Rect2(290, 38, 60, 34).has_point(e.position):
-			_pause()
+		if mode == "fight" and touch.seen and not leaving and Rect2(290, 38, 60, 34).has_point(e.position):
+			if online: _ask_leave()
+			else: _pause()
 			return
 		if not _in_menu(): return
 		for i in menu_rects.size():
@@ -633,8 +696,14 @@ func _input(e: InputEvent) -> void:
 	elif (e is InputEventKey and e.pressed and not e.echo) or (e is InputEventJoypadButton and e.pressed):
 		var code: int = e.physical_keycode if e is InputEventKey else -1
 		var joy: int = e.button_index if e is InputEventJoypadButton else -1
+		if mode == "lobby" and lobby == "join" and _type(code): return
 		if code == KEY_ESCAPE or joy == JOY_BUTTON_START:
-			if mode == "paused": mode = paused_from
+			if mode == "lobby": _lobby_back()
+			elif online and mode != "select":
+				if leaving: leaving = false
+				else: _ask_leave()
+			elif online: _to_menu()
+			elif mode == "paused": mode = paused_from
 			elif mode in ["fight", "intro"]: _pause()
 			elif mode in ["help", "select"]: _back()
 		elif code == KEY_M: Sfx.set_muted(not Sfx.muted)
@@ -644,7 +713,7 @@ func _input(e: InputEvent) -> void:
 		elif code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER] or joy == JOY_BUTTON_A or (mode == "select" and code in [KEY_F, KEY_J]): _choose()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode == "fight" and not demo: _pause()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode == "fight" and not demo and not online: _pause()
 
 ## One step back: from the rival pick to your pick, otherwise to the main page.
 func _back() -> void:
@@ -654,7 +723,7 @@ func _back() -> void:
 	else: set_mode("menu")
 
 func _in_menu() -> bool:
-	return mode in ["menu", "help", "select", "paused"] or (mode == "result" and clock > 30)
+	return leaving or mode in ["menu", "help", "select", "paused", "lobby"] or (mode == "result" and clock > 30)
 
 func _nudge(by: int) -> void:
 	if menu_rects.is_empty(): return
@@ -667,6 +736,11 @@ func _pause() -> void:
 	pick = 0
 
 func _to_menu() -> void:
+	online = false
+	leaving = false
+	chosen = false
+	net.close()
+	Sfx.music(false)
 	for f in fighters: f.queue_free()
 	fighters.clear()
 	bones.clear()
@@ -679,21 +753,39 @@ func _to_menu() -> void:
 
 func _choose() -> void:
 	Sfx.play("select", 1.4)
+	if leaving:
+		if pick == 1: _to_menu()
+		else:
+			leaving = false
+			pick = 0
+		return
 	match mode:
 		"menu":
-			var id := pick + (1 if phone and pick > 1 else 0)   # phones have no Two players button
-			match id:
-				0, 1, 2:
-					vs_cpu = id != 2
-					rung = 0 if id == 0 else -1
+			var item: String = menu_items()[pick]
+			match item:
+				"Arcade ladder", "Fight the computer", "Two players":
+					vs_cpu = item != "Two players"
+					rung = 0 if item == "Arcade ladder" else -1
 					sel = 0
 					set_mode("select")
 					pick = picks[0]
-				3: level = (level + 1) % 3
-				4: set_mode("help")
-				5: Sfx.set_muted(not Sfx.muted)
+				"Play online":
+					notice = ""
+					_lobby("choose")
+				"How to play": set_mode("help")
+				_:
+					if item.begins_with("Computer"): level = (level + 1) % 3
+					else: Sfx.set_muted(not Sfx.muted)
+		"lobby": _choose_lobby()
 		"select":
-			if pick >= Tuning.DINOS.size(): _back()
+			if pick >= Tuning.DINOS.size():
+				if online: _to_menu()
+				else: _back()
+			elif online:
+				if not chosen:
+					chosen = true
+					picks[net.side] = pick
+					net.send({t = "pick", d = pick})
 			else:
 				picks[sel] = pick
 				if sel == 0 and rung < 0:
@@ -706,10 +798,124 @@ func _choose() -> void:
 			elif pick == 1: Sfx.set_muted(not Sfx.muted)
 			else: _to_menu()
 		"result":
-			if not match_over():
+			if online:
+				if pick == 1: _to_menu()
+				else: want_next = true
+			elif not match_over():
 				round_no += 1
 				start_round()
 			elif pick == 0:
 				if rung >= 0 and winner == 0: rung = (rung + 1) % RUNGS.size()
 				start_match()
 			else: _to_menu()
+
+# ---------------------------------------------------------------- online
+
+func _lobby(screen: String) -> void:
+	set_mode("lobby")
+	lobby = screen
+	typed = ""
+
+func _lobby_back() -> void:
+	net.close()
+	notice = ""
+	if lobby == "choose": set_mode("menu")
+	else: _lobby("choose")
+
+func _choose_lobby() -> void:
+	match lobby:
+		"choose":
+			notice = ""
+			if pick == 0:
+				_lobby("wait")
+				net.open(str(randi_range(1000, 9999)), true)
+			elif pick == 1: _lobby("join")
+			else: _lobby_back()
+		"wait": _lobby_back()
+		"join":
+			var key: String = KEYPAD[pick]
+			if key == "Back": _lobby_back()
+			elif key == "Erase": typed = typed.left(-1)
+			else: _digit(key)
+
+## Keyboard typing on the join screen. True when the key was used.
+func _type(code: int) -> bool:
+	if code >= KEY_0 and code <= KEY_9: _digit(str(code - KEY_0))
+	elif code >= KEY_KP_0 and code <= KEY_KP_9: _digit(str(code - KEY_KP_0))
+	elif code == KEY_BACKSPACE: typed = typed.left(-1)
+	else: return false
+	return true
+
+func _digit(d: String) -> void:
+	if typed.length() >= 4: return
+	notice = ""
+	typed += d
+	if typed.length() == 4: net.open(typed, false)
+
+func _room_ready(seed_value: int) -> void:
+	online = true
+	chosen = false
+	vs_cpu = false
+	rung = -1
+	rng.seed = seed_value
+	notice = ""
+	sel = 0
+	set_mode("select")
+	pick = picks[net.side]
+
+func _online_failed(why: String) -> void:
+	_to_menu()
+	notice = why
+	_lobby("choose")
+
+func _start_online() -> void:
+	picks[1 - net.side] = net.their_pick
+	net.begin()
+	want_next = false
+	stalled = 0
+	ready_next = [false, false]
+	start_match()
+
+func _ask_leave() -> void:
+	leaving = true
+	pick = 0
+
+## Runs as many ticks as both players' buttons allow, a few at once to catch up after a hiccup.
+func _online_step() -> void:
+	var bits := 0 if leaving or upright else Pad.read(0) | Pad.read(1) | touch.bits
+	if want_next: bits |= Net.NEXT
+	net.sample(bits)
+	stalled += 1
+	for n in 3:
+		if not net.ready_to_run(): break
+		_online_tick()
+		stalled = 0
+		if not online: return
+		if not net.behind(): break
+	if net.silent(): _online_failed("Lost the connection")
+
+func _online_tick() -> void:
+	var given := [0, 0]
+	given[net.side] = net.mine[net.tick]
+	given[1 - net.side] = net.theirs[net.tick]
+	clock += 1
+	_step_mode(given)
+	if mode == "result":
+		for i in 2:
+			if given[i] & Net.NEXT and clock > 30: ready_next[i] = true
+		if ready_next[0] and ready_next[1]:
+			ready_next = [false, false]
+			want_next = false
+			leaving = false
+			if match_over(): start_match()
+			else:
+				round_no += 1
+				start_round()
+	net.tick += 1
+	if not net.check(_state_hash()): _online_failed("The two games got out of step")
+
+func _state_hash() -> int:
+	var seen := [mode, fight_ticks, hitstop, wins, rng.state]
+	for f in fighters: seen.append_array([f.position, f.bones, f.sink, f.crack, f.state])
+	for r in rocks: seen.append(r.fall)
+	return str(seen).hash()

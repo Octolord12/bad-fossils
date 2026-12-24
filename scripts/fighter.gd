@@ -307,7 +307,7 @@ func take_hit(a: Dictionary, dir: int, p: float) -> void:
 func lose_bone(dir: int, count: int) -> void:
 	for i in mini(count, bones):
 		bones -= 1
-		game.drop_bone(position + Vector2(0, -16 * px()), Vector2(dir * randf_range(1.0, 3.6), randf_range(-6.4, -4.6)), id)
+		game.drop_bone(position + Vector2(0, -16 * px()), Vector2(dir * game.rng.randf_range(1.0, 3.6), game.rng.randf_range(-6.4, -4.6)), id)
 	Sfx.play("pop")
 	safe = 34
 	combo = 0
