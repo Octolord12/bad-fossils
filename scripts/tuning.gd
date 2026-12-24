@@ -15,6 +15,9 @@ const SPEED := [3.0, 2.6, 2.2]        # by size
 const RUN_BONUS := 1.35
 const JUMP := [8.6, 8.9, 9.2]
 const JUMP_PULL_OUT := 0.34           # how much sinking a jump undoes
+## Sunk this deep, one jump won't do it: mash jump to burst out. It costs a bone.
+## With one bone left it costs nothing, but takes more presses.
+const ESCAPE := {from = 0.6, presses = 6, last = 10, window = 36, safe = 34}
 
 const SINK_IDLE := [0.10, 0.13, 0.17] # per second, by size
 const SINK_MOVING := [0.035, 0.05, 0.07]

@@ -24,6 +24,8 @@ var stun_for := 0
 var safe := 0                 # ticks of invulnerability
 var dodge_wait := 0
 var walk_ticks := 0
+var mash := 0                 # escape presses so far
+var mash_ticks := 0           # time left to press again
 var combo := 0
 var combo_clock := 0
 var on_ground := true
@@ -56,6 +58,13 @@ func hurtbox() -> Rect2:
 func in_tar() -> bool:
 	return on_ground and game.rock_under(position.x) < 0
 
+## Too deep for a normal jump.
+func stuck() -> bool:
+	return state != "dead" and in_tar() and sink >= Tuning.ESCAPE.from
+
+func mash_needed() -> int:
+	return Tuning.ESCAPE.presses if bones > 1 else Tuning.ESCAPE.last
+
 func power() -> float:
 	return (1.0 + 0.12 * size) * (1.0 + Tuning.SINK_HIT_BONUS * sink)
 
@@ -86,6 +95,8 @@ func step(bits: int) -> void:
 	if combo_clock == 0:
 		combo = 0
 	crack = maxf(0.0, crack - 0.05)
+	mash_ticks = maxi(0, mash_ticks - 1)
+	if mash_ticks == 0 or not stuck(): mash = 0
 	var dir := (1 if bits & Pad.RIGHT else 0) - (1 if bits & Pad.LEFT else 0)
 	match state:
 		"free": _free(dir)
@@ -149,11 +160,13 @@ func _free(dir: int) -> void:
 		if in_tar(): sp *= 0.78 - 0.45 * sink
 		vel.x = move_toward(vel.x, dir * sp, 0.55)
 		if pressed(Pad.JUMP):
-			_leave_ground(-Tuning.JUMP[size])
-			Sfx.play("jump", 1.2 - 0.15 * size)
+			if stuck(): _struggle()
+			else:
+				_leave_ground(-Tuning.JUMP[size])
+				Sfx.play("jump", 1.2 - 0.15 * size)
 		elif pressed(Pad.LIGHT): go("light")
 		elif pressed(Pad.HEAVY): go("heavy")
-		elif pressed(Pad.POUNCE): go("ready")
+		elif pressed(Pad.POUNCE) and not stuck(): go("ready")
 		elif pressed(Pad.ROAR): go("roar")
 		elif pressed(Pad.THROW):
 			if bones > 1: go("throw")
@@ -186,6 +199,21 @@ func _leave_ground(vy: float) -> void:
 		Sfx.play("splat", 1.1)
 	sink = maxf(0.0, sink - Tuning.JUMP_PULL_OUT)
 	on_ground = false
+
+func _struggle() -> void:
+	mash += 1
+	mash_ticks = Tuning.ESCAPE.window
+	game.splash(position.x, 5)
+	Sfx.play("splat", 0.8 + 0.08 * mash)
+	if mash < mash_needed(): return
+	mash = 0
+	if bones > 1: lose_bone(-face, 1)
+	sink = 0.0
+	safe = Tuning.ESCAPE.safe
+	vel.y = -Tuning.JUMP[size]
+	on_ground = false
+	game.say(self, "Broke free!")
+	Sfx.play("jump", 0.8)
 
 func _swing(a: Dictionary, dir: int) -> void:
 	vel.x = move_toward(vel.x, dir * 0.8, 0.3)

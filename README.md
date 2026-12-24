@@ -1,4 +1,4 @@
-# Bad Fossils
+# Bad Dinos
 
 **[Play it in your browser](https://bad-fossils.vercel.app)**
 
@@ -15,7 +15,7 @@ Made with Godot 4.8. In Godot, choose Import, pick `project.godot`, then press P
 Credits: velociraptor sprites by Pixramen (https://pixramen.itch.io/2d-dino-character-velociraptor), recolored for player two. They are free to use in games but not to resell, so get your own copy from that page.
 Silkscreen font by Jason Kottke, SIL Open Font License (`fonts/OFL.txt`).
 
-Time tracking: the Godot Super-Wakatime plugin (MIT) in `addons/` sends editing time to Hackatime under the project name "Bad Fossils".
+Time tracking: the Godot Super-Wakatime plugin (MIT) in `addons/` sends editing time to Hackatime under the project name `bad-fossils`, taken from the folder name.
 
 ## Vercel
 

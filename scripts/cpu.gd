@@ -3,14 +3,21 @@ class_name Cpu
 
 const REACT := [26, 14, 7]       # ticks between decisions: easy, normal, hard
 const NERVE := [0.32, 0.62, 0.9] # how often it takes a good opening
+const MASH_EVERY := [18, 12, 8]  # ticks between escape presses
 
 var level := 1
 var clock := 0
 var hold := 0
 var tap := 0
+var beat := 0
 
 func think(me: Fighter, foe: Fighter, game) -> int:
 	tap = 0
+	if me.stuck():
+		# Mashing takes a rhythm, faster than the usual reaction time.
+		beat += 1
+		hold = 0
+		return Pad.JUMP if beat % MASH_EVERY[level] < 3 else 0
 	clock -= 1
 	if clock <= 0:
 		clock = REACT[level] + randi() % 6

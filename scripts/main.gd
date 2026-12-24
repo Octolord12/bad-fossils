@@ -425,7 +425,11 @@ func _paint_front(c: CanvasItem) -> void:
 	for b in bits_fx:
 		c.draw_rect(Rect2(b.p.round(), Vector2(b.s, b.s)), b.c)
 	for f in fighters:
-		if f.state != "dead" and f.in_tar() and f.sink > 0.45 and int(ticks / 6) % 2 and mode == "fight":
+		if f.stuck() and mode == "fight":
+			var pips: String = "O".repeat(f.mash) + "-".repeat(f.mash_needed() - f.mash)
+			_text(c, "MASH JUMP!", Vector2(f.position.x, 316), 16, HOT, 1)
+			_text(c, pips, Vector2(f.position.x, 334), 16, CREAM, 1)
+		elif f.state != "dead" and f.in_tar() and f.sink > 0.45 and int(ticks / 6) % 2 and mode == "fight":
 			_text(c, "Jump!", Vector2(f.position.x, 334), 16, HOT, 1)
 	for w in words:
 		_text(c, w.text, Vector2(w.who.position.x, w.who.position.y - 27 * w.who.px() - 16 - w.age * 0.3), 16, HOT, 1)
@@ -513,7 +517,7 @@ func _paint_menu(c: CanvasItem) -> void:
 	if mode == "help":
 		c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.88))
 		_text(c, "How to play", Vector2(24, 40), 32)
-		var tips := ["Hits knock bones loose. Grab them to grow.", "Bigger dinos hit harder but sink faster.", "Standing still in tar sinks you. Jump to climb out.", "The deeper you are, the harder you hit.", "Heaviest dino when the asteroid lands wins."]
+		var tips := ["Hits knock bones loose. Grab them to grow.", "Bigger dinos hit harder but sink faster.", "Sunk deep in tar? Mash jump. It costs a bone.", "The deeper you are, the harder you hit.", "Heaviest dino when the asteroid lands wins."]
 		for i in tips.size(): _text(c, tips[i], Vector2(24, 66 + i * 18), 16, HOT if i == 4 else CREAM, 0, font)
 		var rows := [["", "Player 1", "Player 2", "What it does"], ["Move", "A D", "< >", "Hold to run"], ["Jump", "W", "Up", "Any attack in the air dives"], ["Dodge", "S", "Down", "Hop back, can't be hit"], ["Bite", "F", "J", "Fast"], ["Heavy", "G", "K", "Slow, knocks a bone off"], ["Leap", "H", "L", "Long jump attack"], ["Roar", "R", "I", "Pulls bones to you"], ["Throw", "E", "U", "Costs you a bone"]]
 		for i in rows.size():
@@ -523,7 +527,7 @@ func _paint_menu(c: CanvasItem) -> void:
 		return
 	_dino(c, art.raptor1, 14 + [4, 5, 5, 5, 6, 0][int(ticks / 26) % 6], Vector2(392, 283), 3, 1)
 	_dino(c, art.raptor2, 24 + [0, 1, 2, 3, 4, 5][int(ticks / 12) % 6], Vector2(560, 283), 3, -1)
-	_text(c, "Bad Fossils", Vector2(24, 72), 48)
+	_text(c, "Bad Dinos", Vector2(24, 72), 48)
 	_text(c, "Eat bones. Get huge. Don't sink.", Vector2(26, 96), 16, HOT, 0, font)
 	var items := menu_items()
 	for i in items.size(): _button(c, Rect2(26, 118 + i * 33, 236, 27), items[i], i == pick)
