@@ -40,6 +40,9 @@ const METEORS_FROM := 27
 const DINOS := [
 	{name = "Raptor", art = "raptor", speed = 1.0, jump = 1.0, sink = 1.0, armor = 1.0, back = 17, front = 21, tall = 25, width = 1.0},
 	{name = "Triceratops", art = "trike", speed = 0.86, jump = 0.92, sink = 1.2, armor = 0.78, back = 24, front = 32, tall = 30, width = 1.3},
+	{name = "T. Rex", art = "rex", speed = 0.9, jump = 0.9, sink = 1.25, armor = 0.85, power = 1.2, back = 24, front = 38, tall = 36, width = 1.3},
 ]
 ## The Triceratops doesn't leap. It paws the ground, then charges.
 const CHARGE := {start = 18, run = 30, speed = 6.2, miss = 30, hit = 15, crack = 80, push = 7.0, stun = 24}
+## The T. rex stomps instead. Anyone standing close gets knocked about.
+const STOMP := {start = 24, time = 28, reach = 130.0, crack = 70, push = 4.5, stun = 22}

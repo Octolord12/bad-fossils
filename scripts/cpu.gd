@@ -45,6 +45,9 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 	if good and game.meteor_near(me.position.x, 34.0 * me.px()):
 		hold = Pad.RIGHT if me.position.x < 320 else Pad.LEFT
 		return
+	if good and foe.dino == 2 and foe.state == "ready" and dist < 200:
+		tap = Pad.JUMP
+		return
 	if good and foe.state == "charge" and dist < 180:
 		tap = Pad.JUMP
 		return
@@ -84,7 +87,7 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 	else:
 		hold = toward
 		if _blocked(me, hold, game): tap = Pad.JUMP
-		elif good and dist < reach + 110 and randf() < 0.3: tap = Pad.POUNCE
+		elif good and dist < reach + (45 if me.dino == 2 else 110) and randf() < 0.3: tap = Pad.POUNCE
 		elif good and randf() < 0.07: tap = Pad.JUMP
 
 ## True when a rock edge or a gap is just ahead.

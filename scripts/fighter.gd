@@ -73,7 +73,7 @@ func mash_needed() -> int:
 	return Tuning.ESCAPE.presses if bones > 1 else Tuning.ESCAPE.last
 
 func power() -> float:
-	return (1.0 + 0.12 * size) * (1.0 + Tuning.SINK_HIT_BONUS * sink)
+	return (1.0 + 0.12 * size) * (1.0 + Tuning.SINK_HIT_BONUS * sink) * float(kind().get("power", 1.0))
 
 func go(s: String) -> void:
 	state = s
@@ -114,12 +114,15 @@ func step(bits: int) -> void:
 			if dino == 1 and t >= Tuning.CHARGE.start:
 				go("charge")
 				Sfx.play("roar", 1.5)
+			elif dino == 2 and t >= Tuning.STOMP.start:
+				go("stomp")
 			elif dino == 0 and t >= Tuning.POUNCE.start:
 				go("pounce")
 				_leave_ground(Tuning.POUNCE.vy)
 				vel.x = Tuning.POUNCE.vx * face
 				Sfx.play("jump", 0.8)
 		"charge": _charge()
+		"stomp": _stomp()
 		"pounce":
 			if not hit_done and _touch(Tuning.POUNCE, 20, 26):
 				vel = Vector2(-2.0 * face, -4.0)
@@ -225,6 +228,19 @@ func _struggle() -> void:
 	on_ground = false
 	game.say(self, "Broke free!")
 	Sfx.play("jump", 0.8)
+
+## Slams a foot down and shakes the ground both ways, so jump over it.
+func _stomp() -> void:
+	vel.x *= 0.5
+	if t == 1:
+		game.shake = maxf(game.shake, 7.0)
+		game.splash(position.x, 14)
+		Sfx.play("heavy", 0.7)
+		var reach: float = Tuning.STOMP.reach * (1.0 + 0.2 * size)
+		var gap := foe.position.x - position.x
+		if foe.on_ground and foe.safe == 0 and foe.state != "dead" and absf(gap) <= reach:
+			foe.take_hit(Tuning.STOMP, 1 if gap >= 0 else -1, power())
+	if t >= Tuning.STOMP.time: go("free")
 
 ## Head down and run. Stops on a hit, at a wall, or when it runs out of breath.
 func _charge() -> void:
@@ -389,6 +405,7 @@ func _animate(dir: int) -> void:
 		"dodge": _show("run", 5 - int(t / 3) % 6)
 		"stun": _show("hit", 0)
 		"land": _show("latched" if dino == 1 and stun_for == Tuning.CHARGE.hit and t < 8 else "land", 0)
+		"stomp": _show("latched" if t < 12 else "land", 0)
 		"charge": _show("run", int(t / 3))
 		"dead": _show("dead", mini(5, int(t / 7)))
 	queue_redraw()
