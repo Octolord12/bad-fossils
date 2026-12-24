@@ -1,0 +1,83 @@
+class_name Cpu
+## The computer opponent. think() returns the same input bits a player would.
+
+const REACT := [26, 14, 7]       # ticks between decisions: easy, normal, hard
+const NERVE := [0.32, 0.62, 0.9] # how often it takes a good opening
+
+var level := 1
+var clock := 0
+var hold := 0
+var tap := 0
+
+func think(me: Fighter, foe: Fighter, game) -> int:
+	tap = 0
+	clock -= 1
+	if clock <= 0:
+		clock = REACT[level] + randi() % 6
+		_decide(me, foe, game)
+	return hold | tap
+
+func _decide(me: Fighter, foe: Fighter, game) -> void:
+	hold = 0
+	var gap := foe.position.x - me.position.x
+	var dist := absf(gap)
+	var reach := 40.0 * me.px() + 14.0 * foe.px()
+	var toward := Pad.RIGHT if gap > 0 else Pad.LEFT
+	var good: bool = randf() < NERVE[level]
+	if not me.on_ground:
+		hold = toward
+		if good and dist < 60 and me.position.y < foe.position.y - 40: tap = Pad.LIGHT
+		return
+	# 1. Don't drown.
+	if me.in_tar() and me.sink > [0.62, 0.45, 0.34][level]:
+		var r: float = game.nearest_rock(me.position.x)
+		hold = toward if r < 0 else (Pad.RIGHT if r > me.position.x else Pad.LEFT)
+		tap = Pad.JUMP
+		return
+	# 2. Get out of the way of a meteor or a slow attack.
+	if good and game.meteor_near(me.position.x, 34.0 * me.px()):
+		hold = Pad.RIGHT if me.position.x < 320 else Pad.LEFT
+		return
+	if good and dist < reach * 1.2 and foe.state in ["heavy", "ready"] and randf() < 0.7:
+		tap = Pad.DODGE
+		return
+	if good and game.throw_incoming(me) and me.dodge_wait == 0:
+		tap = Pad.DODGE
+		return
+	# 3. Throw a bone if there's one to spare, or to finish the fight.
+	var can_throw: bool = me.bones > 1 and dist > reach and dist < 340 and game.thrown.is_empty() and foe.safe == 0
+	if good and can_throw and randf() < (0.45 if foe.bones == 1 else (0.13 if me.bones >= foe.bones else 0.05)):
+		tap = Pad.THROW
+		return
+	# 4. Grab loose bones.
+	var bone: float = game.nearest_bone(me.position.x)
+	if bone >= 0 and (absf(bone - me.position.x) < dist + 60 or good):
+		if dist > 190 and absf(bone - me.position.x) > 90 and randf() < 0.3:
+			tap = Pad.ROAR
+			return
+		hold = Pad.RIGHT if bone > me.position.x else Pad.LEFT
+		if _blocked(me, hold, game): tap = Pad.JUMP
+		return
+	# 5. Fight.
+	if dist < reach:
+		if not good:
+			hold = [0, toward, Pad.LEFT + Pad.RIGHT - toward][randi() % 3]
+			return
+		var pick := randf()
+		if foe.state in ["stun", "land", "roar"] or foe.sink > 0.5: tap = Pad.HEAVY if pick < 0.45 else Pad.LIGHT
+		elif pick < 0.58: tap = Pad.LIGHT
+		elif pick < 0.74: tap = Pad.HEAVY
+		elif pick < 0.88: tap = Pad.DODGE
+		else:
+			tap = Pad.JUMP
+			hold = toward
+	else:
+		hold = toward
+		if _blocked(me, hold, game): tap = Pad.JUMP
+		elif good and dist < reach + 110 and randf() < 0.3: tap = Pad.POUNCE
+		elif good and randf() < 0.07: tap = Pad.JUMP
+
+## True when a rock edge or a gap is just ahead.
+func _blocked(me: Fighter, dir: int, game) -> bool:
+	var ahead := me.position.x + (30.0 if dir == Pad.RIGHT else -30.0)
+	return game.rock_under(ahead) != game.rock_under(me.position.x)

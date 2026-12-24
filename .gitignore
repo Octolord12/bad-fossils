@@ -1,0 +1,5 @@
+.godot/
+build/
+public/
+.vercel/
+addons/godot_super-wakatime/wakatime.zip

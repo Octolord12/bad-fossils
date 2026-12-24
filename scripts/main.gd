@@ -1,0 +1,614 @@
+extends Node2D
+## Runs the whole match: menus, rounds, rocks, bones, meteors, the asteroid and the score display.
+
+const TAR_Y := 300.0
+const ROCK_Y := 282.0
+const CREAM := Color("fff6e0")
+const DARK := Color("1c1026")
+const HOT := Color("ffc45a")
+const TEAM := [Color("3fb08f"), Color("e6cf9e")]
+
+var mode := "menu"            # menu help intro fight impact result paused
+var clock := 0                # ticks in this mode
+var fight_ticks := 0
+var vs_cpu := true
+var level := 1
+var pick := 0
+var wins := [0, 0]
+var round_no := 1
+var winner := -1
+var reason := ""
+var paused_from := ""
+var demo := false             # computer against computer, used for testing
+
+var fighters: Array[Fighter] = []
+var cpus := [Cpu.new(), Cpu.new()]
+var rocks := []               # {x, w, tex, breaks, fall, vy}
+var bones := []               # {p, v, age, from, wait, tar}
+var thrown := []              # {p, v, who, power, spin}
+var meteors := []             # {x, y, wait}
+var bits_fx := []             # {p, v, life, c, s}
+var words := []               # {who, text, age}
+var hitstop := 0
+var shake := 0.0
+var next_bone := 0
+var next_meteor := 0
+var ticks := 0
+
+var world: Node2D
+var touch: TouchPad
+var font: Font = load("res://fonts/Silkscreen-Regular.ttf")
+var bold: Font = load("res://fonts/Silkscreen-Bold.ttf")
+var art := {}
+var menu_rects := []
+
+func _ready() -> void:
+	randomize()
+	for f: FontFile in [font, bold]:
+		f.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+		f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+	for n in ["sky_dusk", "sky_doom", "mountains", "jungle", "slab_a", "slab_b", "bone", "asteroid", "meteor", "raptor1", "raptor2"]:
+		art[n] = load("res://art/%s.png" % n)
+	world = Node2D.new()
+	add_child(world)
+	_layer(world, _paint_back, 0)
+	_layer(world, _paint_front, 20)
+	_layer(self, _paint_hud, 50)
+	touch = TouchPad.new()
+	touch.font = font
+	touch.z_index = 60
+	add_child(touch)
+	_build_rocks()
+
+func _layer(parent: Node, paint: Callable, z: int) -> void:
+	var l := PaintLayer.new()
+	l.paint = paint
+	l.z_index = z
+	parent.add_child(l)
+
+# ---------------------------------------------------------------- round setup
+
+func _build_rocks() -> void:
+	var times := [Tuning.ROCK_BREAKS[0], Tuning.ROCK_BREAKS[2], Tuning.ROCK_BREAKS[1]]
+	if randf() < 0.5: times.reverse()
+	rocks = [
+		{x = 20.0, w = 170.0, tex = "slab_a", breaks = times[0] * 60, fall = 0.0, vy = 0.0},
+		{x = 230.0, w = 180.0, tex = "slab_b", breaks = times[1] * 60, fall = 0.0, vy = 0.0},
+		{x = 450.0, w = 170.0, tex = "slab_a", breaks = times[2] * 60, fall = 0.0, vy = 0.0},
+	]
+
+func start_match() -> void:
+	wins = [0, 0]
+	round_no = 1
+	start_round()
+
+func start_round() -> void:
+	for f in fighters: f.queue_free()
+	fighters.clear()
+	bones.clear()
+	thrown.clear()
+	meteors.clear()
+	words.clear()
+	bits_fx.clear()
+	_build_rocks()
+	for i in 2:
+		var f := Fighter.new()
+		f.z_index = 10 + i
+		world.add_child(f)
+		f.setup(self, i, 105.0 if i == 0 else 535.0)
+		fighters.append(f)
+		cpus[i] = Cpu.new()
+		cpus[i].level = level
+	fighters[0].foe = fighters[1]
+	fighters[1].foe = fighters[0]
+	drop_bone(Vector2(320, 40), Vector2.ZERO, -1)
+	fight_ticks = 0
+	next_bone = 420
+	next_meteor = Tuning.METEORS_FROM * 60
+	hitstop = 0
+	shake = 0.0
+	winner = -1
+	set_mode("intro")
+	Sfx.music(true)
+
+func set_mode(m: String) -> void:
+	mode = m
+	clock = 0
+	pick = 0
+
+# ---------------------------------------------------------------- the tick
+
+func _physics_process(_d: float) -> void:
+	ticks += 1
+	clock += 1
+	touch.visible = touch.seen and vs_cpu and mode in ["intro", "fight"]
+	shake = maxf(0.0, shake * 0.86 - 0.05)
+	world.position = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)).round() if mode != "paused" else Vector2.ZERO
+	if mode == "paused": return
+	match mode:
+		"intro":
+			for f in fighters: f._animate(0)
+			if clock % 40 == 1 and clock < 90: Sfx.play("tick")
+			_step_bones()
+			if clock >= 100: set_mode("fight")
+		"fight":
+			if hitstop > 0: hitstop -= 1
+			else: _fight_tick()
+		"impact":
+			if clock > 34: _step_fx()
+			if clock == 100: _end_round()
+		"result":
+			_step_fx()
+			for f in fighters: f.step(0) if f.state == "dead" else f._animate(0)
+	if mode != "fight" or hitstop == 0: _step_words()
+
+func _fight_tick() -> void:
+	fight_ticks += 1
+	for i in 2:
+		var bits: int
+		if demo or (i == 1 and vs_cpu): bits = cpus[i].think(fighters[i], fighters[1 - i], self)
+		else:
+			bits = Pad.read(i)
+			if i == 0 and vs_cpu: bits |= Pad.read(1) | touch.bits
+		fighters[i].step(bits)
+	_step_rocks()
+	_step_thrown()
+	_step_bones()
+	_step_meteors()
+	_step_fx()
+	var left := Tuning.ROUND_SECONDS * 60 - fight_ticks
+	if left <= 600 and left > 0 and left % 60 == 0: Sfx.play("tick", 1.0 if left > 180 else 1.5)
+	var dead := [fighters[0].state == "dead", fighters[1].state == "dead"]
+	if dead[0] or dead[1]:
+		winner = -1 if dead[0] and dead[1] else (1 if dead[0] else 0)
+		var how: String = fighters[1 - winner].lost_by if winner >= 0 else ""
+		reason = "Swallowed by the tar" if how == "tar" else ("Picked clean to the last bone" if how == "bones" else "Both dinos are gone")
+		_end_round()
+	elif left <= 0:
+		var a := fighters[0].bones
+		var b := fighters[1].bones
+		winner = -1 if a == b else (0 if a > b else 1)
+		reason = "%d bones to %d" % [maxi(a, b), mini(a, b)] if a != b else "Same weight. Both extinct."
+		Sfx.music(false)
+		Sfx.play("impact")
+		shake = 26.0
+		set_mode("impact")
+
+func _end_round() -> void:
+	if winner >= 0: wins[winner] += 1
+	set_mode("result")
+
+func match_over() -> bool:
+	return maxi(wins[0], wins[1]) >= Tuning.ROUNDS_TO_WIN
+
+# ---------------------------------------------------------------- rocks
+
+func rock_under(x: float) -> int:
+	for i in rocks.size():
+		var r: Dictionary = rocks[i]
+		if r.fall == 0.0 and x >= r.x and x <= r.x + r.w: return i
+	return -1
+
+func floor_at(x: float) -> float:
+	return ROCK_Y if rock_under(x) >= 0 else TAR_Y
+
+func nearest_rock(x: float) -> float:
+	var best := -1.0
+	for r in rocks:
+		if r.fall > 0.0 or r.breaks - fight_ticks < 90: continue
+		var c := clampf(x, r.x + 24, r.x + r.w - 24)
+		if best < 0 or absf(c - x) < absf(best - x): best = c
+	return best
+
+func _step_rocks() -> void:
+	for r in rocks:
+		if r.fall == 0.0 and fight_ticks >= r.breaks:
+			r.fall = 0.1
+			shake = 9.0
+			Sfx.play("crack")
+			for i in 16: _fx(Vector2(r.x + randf() * r.w, ROCK_Y + 4), Vector2(randf_range(-2, 2), randf_range(-5, -1)), Color("b87e60"), 4)
+			splash(r.x + 20, 10)
+			splash(r.x + r.w - 20, 10)
+		elif r.fall > 0.0:
+			r.vy += 0.06
+			r.fall += r.vy
+
+# ---------------------------------------------------------------- bones
+
+func drop_bone(p: Vector2, v: Vector2, from: int) -> void:
+	bones.append({p = p, v = v, age = 0, from = from, tar = 0.0, spin = randf() * 6.0})
+
+func _step_bones() -> void:
+	if mode == "fight":
+		next_bone -= 1
+		if next_bone <= 0 and bones.size() < 4:
+			next_bone = 480
+			var x := randf_range(70, 570)
+			drop_bone(Vector2(x, TAR_Y), Vector2(randf_range(-0.6, 0.6), -7.5), -1)
+			splash(x, 12)
+			Sfx.play("splat", 1.3)
+	for b in bones:
+		b.age += 1
+		var ground := floor_at(b.p.x) - 6.0
+		if b.p.y < ground or b.v.y < 0:
+			b.v.y += 0.3
+			b.p += b.v
+			b.spin += 0.25
+			if b.p.x < 24 or b.p.x > 616: b.v.x *= -1
+			b.p.x = clampf(b.p.x, 24, 616)
+			if b.v.y > 0 and b.p.y >= ground:
+				b.p.y = ground
+				b.v = Vector2(b.v.x * 0.5, -b.v.y * 0.4) if b.v.y > 2.0 and ground < 290 else Vector2.ZERO
+		else:
+			b.p.y = ground
+			b.v = Vector2.ZERO
+			if ground > 290: b.tar += 1.0 / 540.0
+	if mode != "fight": return
+	for b in bones:
+		var takers := fighters.filter(func(f: Fighter): return f.state != "dead" and b.age > (44 if b.from == f.id else 18) and f.hurtbox().grow(5).has_point(b.p) and f.state != "stun")
+		if takers.is_empty(): continue
+		var f: Fighter = takers[0]
+		if takers.size() > 1 and absf(takers[1].position.x - b.p.x) < absf(f.position.x - b.p.x): f = takers[1]
+		b.tar = 9.0
+		for i in 6: _fx(b.p, Vector2(randf_range(-2, 2), randf_range(-3, 0)), CREAM, 2)
+		f.gain_bone()
+	bones = bones.filter(func(b): return b.tar < 1.0)
+
+func throw_bone(p: Vector2, v: Vector2, who: Fighter) -> void:
+	thrown.append({p = p, v = v, who = who, power = who.power(), spin = 0})
+
+## Thrown bones fly until they hit the other dino or land. Either way they become loose bones anyone can grab.
+func _step_thrown() -> void:
+	var flying := []
+	for b in thrown:
+		b.v.y += Tuning.THROW.drop
+		b.p += b.v
+		b.spin += 1
+		if b.spin % 3 == 0: _fx(b.p, Vector2.ZERO, CREAM, 2)
+		var foe: Fighter = b.who.foe
+		var dir := 1 if b.v.x > 0 else -1
+		if foe.safe == 0 and foe.state != "dead" and foe.hurtbox().grow(6).has_point(b.p):
+			drop_bone(b.p, Vector2(-dir * 1.2, -4.0), foe.id)
+			foe.take_hit(Tuning.THROW, dir, b.power)
+		elif b.p.x < 24 or b.p.x > 616 or b.p.y >= floor_at(b.p.x) - 6:
+			b.p = Vector2(clampf(b.p.x, 24, 616), minf(b.p.y, floor_at(b.p.x) - 7))
+			drop_bone(b.p, Vector2(0, -2.5), b.who.id)
+		else: flying.append(b)
+	thrown = flying
+
+func throw_incoming(f: Fighter) -> bool:
+	return thrown.any(func(b): return b.who != f and absf(b.p.x - f.position.x) < 120)
+
+func pull_bones(f: Fighter, radius: float) -> void:
+	for b in bones:
+		var d: float = f.position.x - b.p.x
+		if absf(d) < radius:
+			b.p.x += signf(d) * minf(absf(d), 5.0)
+			b.tar = maxf(0.0, b.tar - 0.01)
+
+func nearest_bone(x: float) -> float:
+	var best := -1.0
+	for b in bones:
+		if b.tar < 0.8 and (best < 0 or absf(b.p.x - x) < absf(best - x)): best = b.p.x
+	return best
+
+# ---------------------------------------------------------------- meteors
+
+func _step_meteors() -> void:
+	next_meteor -= 1
+	if next_meteor <= 0 and fight_ticks < Tuning.ROUND_SECONDS * 60 - 90:
+		var late := float(fight_ticks) / (Tuning.ROUND_SECONDS * 60)
+		next_meteor = int(lerpf(230, 90, clampf((late - 0.45) * 2.0, 0, 1)))
+		var x := randf_range(50, 590)
+		if randf() < 0.55: x = clampf(fighters[randi() % 2].position.x + randf_range(-40, 40), 50, 590)
+		meteors.append({x = x, y = -30.0, wait = 62})
+	for m in meteors:
+		if m.wait > 0:
+			m.wait -= 1
+			continue
+		m.y += 11.0
+		_fx(Vector2(m.x + (TAR_Y - m.y) * 0.25, m.y), Vector2(1, -1), HOT, 3)
+		if m.y >= floor_at(m.x) - 8:
+			m.wait = -1
+			shake = 9.0
+			Sfx.play("heavy", 0.7)
+			for i in 18: _fx(Vector2(m.x, m.y), Vector2(randf_range(-4, 4), randf_range(-6, 0)), [HOT, Color("e8602c"), CREAM][i % 3], 4)
+			for f in fighters:
+				if f.safe == 0 and f.state != "dead" and f.hurtbox().grow(12).has_point(Vector2(m.x, minf(m.y, f.position.y - 4))):
+					f.take_hit({crack = 100, push = 5.0, stun = 24}, 1 if f.position.x > m.x else -1, 1.0)
+	meteors = meteors.filter(func(m): return m.wait >= 0)
+
+func meteor_near(x: float, r: float) -> bool:
+	return meteors.any(func(m): return absf(m.x - x) < r)
+
+# ---------------------------------------------------------------- effects
+
+func _fx(p: Vector2, v: Vector2, c: Color, s: int) -> void:
+	bits_fx.append({p = p, v = v, life = randi_range(16, 34), c = c, s = s})
+
+func burst(p: Vector2, dir: int, n: int) -> void:
+	for i in n: _fx(p, Vector2(dir * randf_range(0.5, 5), randf_range(-4, 2)), [CREAM, HOT, Color("ae2334")][i % 3], 4 if i % 2 else 2)
+
+func splash(x: float, n: int) -> void:
+	for i in n: _fx(Vector2(x + randf_range(-22, 22), TAR_Y), Vector2(randf_range(-2, 2), randf_range(-5, -1.5)), Color("3a2a52") if i % 3 else Color("6b5490"), 4)
+
+func say(f: Fighter, text: String) -> void:
+	words.append({who = f, text = text, age = 0})
+
+func _step_fx() -> void:
+	for b in bits_fx:
+		b.p += b.v
+		b.v.y += 0.25
+		b.life -= 1
+	bits_fx = bits_fx.filter(func(b): return b.life > 0 and b.p.y < 330)
+
+func _step_words() -> void:
+	for w in words: w.age += 1
+	words = words.filter(func(w): return w.age < 60 and is_instance_valid(w.who))
+
+# ---------------------------------------------------------------- painting
+
+func doom() -> float:
+	if mode in ["menu", "help"] or (mode == "paused" and fighters.is_empty()): return 0.42
+	return clampf(float(fight_ticks) / (Tuning.ROUND_SECONDS * 60), 0, 1)
+
+func _paint_back(c: CanvasItem) -> void:
+	var d := doom()
+	c.draw_rect(Rect2(-40, -40, 720, 440), Color("22183e"))
+	c.draw_texture(art.sky_dusk, Vector2.ZERO)
+	c.draw_texture(art.sky_doom, Vector2.ZERO, Color(1, 1, 1, smoothstep(0.45, 0.95, d)))
+	# The asteroid only ever gets closer.
+	var k := pow(d, 2.2)
+	var s := lerpf(0.55, 5.2, k)
+	var at := Vector2(lerpf(470, 330, d), lerpf(66, 116, k))
+	if mode == "impact":
+		s = lerpf(5.2, 16.0, minf(1.0, clock / 22.0))
+		at.y += clock * 5
+	if mode in ["menu", "help"]:
+		s = 2.2
+		at = Vector2(548, 84)
+	for i in 5:
+		var tail := at + Vector2(1, -0.9) * s * (10 + i * 11)
+		c.draw_circle(tail, s * (24 - i * 4), Color(1, 0.55, 0.25, 0.13))
+	c.draw_circle(at, s * 36, Color(1, 0.6, 0.25, 0.16))
+	c.draw_texture_rect(art.asteroid, Rect2((at - Vector2(32, 32) * s).round(), (Vector2(64, 64) * s).round()), false)
+	c.draw_texture(art.mountains, Vector2.ZERO)
+	c.draw_texture(art.jungle, Vector2.ZERO)
+	c.draw_rect(Rect2(-40, 298, 720, 100), Color("22183e"))
+	for r in rocks:
+		if r.fall > 70: continue
+		var shiver := 0.0
+		var left: int = r.breaks - fight_ticks
+		if mode == "fight" and r.fall == 0.0 and left < 150: shiver = 2.0 if int(ticks / 3) % 2 else 0.0
+		c.draw_texture(art[r.tex], Vector2(r.x + shiver, ROCK_Y - 2 + r.fall))
+	for m in meteors:
+		if int(ticks / 5) % 2 or m.wait < 20:
+			var y := floor_at(m.x)
+			c.draw_rect(Rect2(m.x - 18, y - 2, 36, 4), Color("ff5a36"))
+			c.draw_rect(Rect2(m.x - 2, y - 22, 4, 12), Color("ff5a36"))
+			c.draw_rect(Rect2(m.x - 2, y - 8, 4, 4), Color("ff5a36"))
+
+func _paint_front(c: CanvasItem) -> void:
+	for b in bones:
+		var bob := roundf(sin(ticks * 0.12 + b.spin) * 2) if b.v == Vector2.ZERO else 0.0
+		var flat: bool = b.v == Vector2.ZERO or int(b.spin) % 2 == 0
+		var p := Vector2(b.p.x, b.p.y + bob + b.tar * 16).round()
+		if b.tar > 0.65 and int(ticks / 4) % 2: continue
+		c.draw_circle(p, 17, Color(1, 0.95, 0.75, 0.16))
+		if flat: c.draw_texture_rect(art.bone, Rect2(p - Vector2(15, 9), Vector2(30, 18)), false)
+		else:
+			c.draw_set_transform(p, PI / 2)
+			c.draw_texture_rect(art.bone, Rect2(-15, -9, 30, 18), false)
+			c.draw_set_transform(Vector2.ZERO)
+	for b in thrown:
+		c.draw_set_transform(b.p.round(), int(b.spin / 3) % 4 * PI / 2)
+		c.draw_texture_rect(art.bone, Rect2(-20, -12, 40, 24), false)
+		c.draw_set_transform(Vector2.ZERO)
+	for m in meteors:
+		if m.wait == 0:
+			c.draw_texture_rect(art.meteor, Rect2(m.x + (TAR_Y - m.y) * 0.25 - 14, m.y - 14, 28, 28), false)
+	# Tar covers anything that has sunk below the surface.
+	c.draw_rect(Rect2(-40, TAR_Y, 720, 100), DARK)
+	for x in range(-8, 648, 8):
+		var up := 2.0 if sin(x * 0.045 + ticks * 0.03) > 0.25 else 0.0
+		c.draw_rect(Rect2(x, TAR_Y - up, 8, 2 + up), Color("4a3768"))
+	for i in 14:
+		var x := fmod(i * 97.0 + ticks * (0.1 + (i % 3) * 0.06), 680.0) - 20
+		c.draw_rect(Rect2(roundf(x), 310 + (i * 17) % 44, 18 + (i % 4) * 10, 2), Color("35264f"))
+	for i in 6:
+		var phase := fmod(ticks * 0.012 + i * 0.37, 1.0)
+		var bx := 60 + fmod(i * 191.0 + floorf(ticks * 0.012 + i * 0.37) * 73.0, 530.0)
+		if phase < 0.5: c.draw_circle(Vector2(bx, TAR_Y + 1), 2 + phase * 9, Color("4a3768"))
+	# Rock faces poke up in front of the tar line.
+	for r in rocks:
+		if r.fall == 0.0: c.draw_rect(Rect2(r.x + 4, TAR_Y + 6, r.w - 8, 2), Color("4a3768"))
+	for b in bits_fx:
+		c.draw_rect(Rect2(b.p.round(), Vector2(b.s, b.s)), b.c)
+	for f in fighters:
+		if f.state != "dead" and f.in_tar() and f.sink > 0.45 and int(ticks / 6) % 2 and mode == "fight":
+			_text(c, "Jump!", Vector2(f.position.x, 334), 16, HOT, 1)
+	for w in words:
+		_text(c, w.text, Vector2(w.who.position.x, w.who.position.y - 27 * w.who.px() - 16 - w.age * 0.3), 16, HOT, 1)
+
+## align: 0 left, 1 center, 2 right
+func _text(c: CanvasItem, s: String, p: Vector2, fs: int, col := CREAM, align := 0, f: Font = null) -> void:
+	if f == null: f = bold
+	var w := f.get_string_size(s, 0, -1, fs).x
+	if align == 1: p.x -= w / 2
+	elif align == 2: p.x -= w
+	p = p.round()
+	if align == 1: p.x = clampf(p.x, 4, 636 - w)
+	c.draw_string_outline(f, p, s, 0, -1, fs, 4 if fs <= 16 else 8, DARK)
+	c.draw_string(f, p, s, 0, -1, fs, col)
+
+func _paint_hud(c: CanvasItem) -> void:
+	if mode in ["menu", "help"] or fighters.is_empty():
+		_paint_menu(c)
+		return
+	for i in 2:
+		var f := fighters[i]
+		var right := i == 1
+		var label: String = ("Computer" if demo else "Player 1") if i == 0 else ("Computer" if vs_cpu else "Player 2")
+		var x := 628.0 if right else 12.0
+		_text(c, label, Vector2(x, 20), 16, TEAM[i], 2 if right else 0)
+		for b in f.bones:
+			var at := Vector2(10 + (b % 10) * 22, 26 + int(b / 10.0) * 14)
+			if right: at.x = 640 - at.x - 20
+			c.draw_texture(art.bone, at)
+		# Crack bar: when it fills, a bone pops off.
+		var bar := Rect2(12, 42 if f.bones <= 10 else 56, 120, 6)
+		if right: bar.position.x = 640 - 132
+		c.draw_rect(bar.grow(2), DARK)
+		var fill := bar
+		fill.size.x = roundf(bar.size.x * minf(1.0, f.crack / 100.0) / 2) * 2
+		if right: fill.position.x = bar.end.x - fill.size.x
+		c.draw_rect(fill, Color("ff5a36") if f.crack > 60 else HOT)
+		_text(c, Tuning.SIZE_NAME[f.size], Vector2(x, bar.end.y + 13), 8, CREAM, 2 if right else 0, font)
+		for w in Tuning.ROUNDS_TO_WIN:
+			var px := 278 - w * 16 if not right else 354 + w * 16
+			c.draw_rect(Rect2(px - 2, 10, 12, 12), DARK)
+			c.draw_rect(Rect2(px, 12, 8, 8), TEAM[i] if wins[i] > w else Color("5b4a6e"))
+	var left := maxi(0, ceili((Tuning.ROUND_SECONDS * 60 - fight_ticks) / 60.0))
+	_text(c, str(left), Vector2(320, 34), 32, HOT if left > 10 or int(ticks / 8) % 2 else Color("ff5a36"), 1)
+	match mode:
+		"intro":
+			_text(c, "Round %d" % round_no, Vector2(320, 150), 48, CREAM, 1)
+			_text(c, "Be the heaviest when it lands", Vector2(320, 180), 16, HOT, 1)
+		"fight":
+			if fight_ticks < 40: _text(c, "Fight!", Vector2(320, 150), 48, HOT, 1)
+			elif left <= 10 and left > 7: _text(c, "Impact!" if left == 0 else "Brace!", Vector2(320, 90), 32, Color("ff5a36"), 1)
+		"impact":
+			var a := clampf((clock - 8) / 14.0, 0, 1) if clock < 60 else clampf(1.0 - (clock - 60) / 40.0, 0, 1)
+			c.draw_rect(Rect2(0, 0, 640, 360), Color(1, 0.97, 0.88, a))
+		"result":
+			var who := "Nobody" if winner < 0 else (("Player 1" if not demo else "Green") if winner == 0 else ("Computer" if vs_cpu else "Player 2"))
+			c.draw_rect(Rect2(0, 100, 640, 128), Color(0.11, 0.06, 0.15, 0.82))
+			_text(c, "%s wins the %s" % [who, "match" if match_over() else "round"], Vector2(320, 142), 32, CREAM if winner < 0 else TEAM[winner], 1)
+			_text(c, reason, Vector2(320, 166), 16, HOT, 1)
+			_buttons(c, ["Rematch", "Menu"] if match_over() else ["Next round"], 200, true)
+		"paused":
+			c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.7))
+			_text(c, "Paused", Vector2(320, 120), 48, CREAM, 1)
+			_buttons(c, ["Resume", "Sound: off" if Sfx.muted else "Sound: on", "Menu"], 170, false)
+	if mode == "fight" and touch.seen:
+		_text(c, "II", Vector2(320, 58), 16, CREAM, 1)
+
+func _buttons(c: CanvasItem, items: Array, y: float, row: bool) -> void:
+	menu_rects.clear()
+	for i in items.size():
+		var r := Rect2(320 + (i - items.size() / 2.0) * 170 + 5, y - 20, 160, 28) if row else Rect2(230, y - 20 + i * 34, 180, 28)
+		_button(c, r, items[i], i == pick)
+
+func _button(c: CanvasItem, r: Rect2, label: String, on: bool) -> void:
+	menu_rects.append(r)
+	c.draw_rect(r, HOT if on else Color("3a2a52"))
+	var w := bold.get_string_size(label, 0, -1, 16).x
+	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, 6)).round(), label, 0, -1, 16, DARK if on else CREAM)
+
+func menu_items() -> Array:
+	return ["Fight the computer", "Computer: " + ["easy", "normal", "hard"][level], "Two players", "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
+
+func _paint_menu(c: CanvasItem) -> void:
+	menu_rects.clear()
+	if mode == "help":
+		c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.88))
+		_text(c, "How to play", Vector2(24, 40), 32)
+		var tips := ["Hits knock bones loose. Grab them to grow.", "Bigger dinos hit harder but sink faster.", "Standing still in tar sinks you. Jump to climb out.", "The deeper you are, the harder you hit.", "Heaviest dino when the asteroid lands wins."]
+		for i in tips.size(): _text(c, tips[i], Vector2(24, 66 + i * 18), 16, HOT if i == 4 else CREAM, 0, font)
+		var rows := [["", "Player 1", "Player 2", "What it does"], ["Move", "A D", "< >", "Hold to run"], ["Jump", "W", "Up", "Any attack in the air dives"], ["Dodge", "S", "Down", "Hop back, can't be hit"], ["Bite", "F", "J", "Fast"], ["Heavy", "G", "K", "Slow, knocks a bone off"], ["Leap", "H", "L", "Long jump attack"], ["Roar", "R", "I", "Pulls bones to you"], ["Throw", "E", "U", "Costs you a bone"]]
+		for i in rows.size():
+			for k in 4: _text(c, rows[i][k], Vector2([24, 104, 224, 344][k], 165 + i * 17), 16, HOT if i == 0 or k == 0 else CREAM, 0, font)
+		_button(c, Rect2(24, 318, 120, 28), "Back", true)
+		_text(c, "Gamepads work too. Esc pauses.", Vector2(164, 338), 16, CREAM, 0, font)
+		return
+	_dino(c, art.raptor1, 14 + [4, 5, 5, 5, 6, 0][int(ticks / 26) % 6], Vector2(392, 283), 3, 1)
+	_dino(c, art.raptor2, 24 + [0, 1, 2, 3, 4, 5][int(ticks / 12) % 6], Vector2(560, 283), 3, -1)
+	_text(c, "Bad Fossils", Vector2(24, 72), 48)
+	_text(c, "Eat bones. Get huge. Don't sink.", Vector2(26, 96), 16, HOT, 0, font)
+	var items := menu_items()
+	for i in items.size(): _button(c, Rect2(26, 118 + i * 33, 236, 27), items[i], i == pick)
+	_text(c, "Raptor art by Pixramen", Vector2(628, 350), 8, CREAM, 2, font)
+
+func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: int, face: int) -> void:
+	c.draw_set_transform(at, 0, Vector2(face, 1))
+	c.draw_texture_rect_region(tex, Rect2(-62 * s, -65 * s, 128 * s, 66 * s), Rect2((fr % 8) * 128, int(fr / 8.0) * 66, 128, 66))
+	c.draw_set_transform(Vector2.ZERO)
+
+# ---------------------------------------------------------------- menus
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		if mode == "fight" and touch.seen and Rect2(290, 38, 60, 34).has_point(e.position):
+			_pause()
+			return
+		if not _in_menu(): return
+		for i in menu_rects.size():
+			if menu_rects[i].grow(3).has_point(e.position):
+				pick = i
+				_choose()
+				return
+	elif e is InputEventMouseMotion and _in_menu():
+		for i in menu_rects.size():
+			if menu_rects[i].has_point(e.position): pick = i
+	elif (e is InputEventKey and e.pressed and not e.echo) or (e is InputEventJoypadButton and e.pressed):
+		var code: int = e.physical_keycode if e is InputEventKey else -1
+		var joy: int = e.button_index if e is InputEventJoypadButton else -1
+		if code == KEY_ESCAPE or joy == JOY_BUTTON_START:
+			if mode == "paused": mode = paused_from
+			elif mode in ["fight", "intro"]: _pause()
+			elif mode == "help": set_mode("menu")
+		elif code == KEY_M: Sfx.set_muted(not Sfx.muted)
+		elif not _in_menu(): return
+		elif code in [KEY_UP, KEY_LEFT, KEY_W, KEY_A] or joy in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_LEFT]: _nudge(-1)
+		elif code in [KEY_DOWN, KEY_RIGHT, KEY_S, KEY_D] or joy in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_RIGHT]: _nudge(1)
+		elif code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER] or joy == JOY_BUTTON_A: _choose()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode == "fight" and not demo: _pause()
+
+func _in_menu() -> bool:
+	return mode in ["menu", "help", "paused"] or (mode == "result" and clock > 30)
+
+func _nudge(by: int) -> void:
+	if menu_rects.is_empty(): return
+	pick = posmod(pick + by, menu_rects.size())
+	Sfx.play("select")
+
+func _pause() -> void:
+	paused_from = mode
+	mode = "paused"
+	pick = 0
+
+func _to_menu() -> void:
+	for f in fighters: f.queue_free()
+	fighters.clear()
+	bones.clear()
+	thrown.clear()
+	meteors.clear()
+	words.clear()
+	fight_ticks = 0
+	_build_rocks()
+	set_mode("menu")
+
+func _choose() -> void:
+	Sfx.play("select", 1.4)
+	match mode:
+		"menu":
+			match pick:
+				0, 2:
+					vs_cpu = pick == 0
+					start_match()
+				1: level = (level + 1) % 3
+				3: set_mode("help")
+				4: Sfx.set_muted(not Sfx.muted)
+		"help": set_mode("menu")
+		"paused":
+			if pick == 0: mode = paused_from
+			elif pick == 1: Sfx.set_muted(not Sfx.muted)
+			else: _to_menu()
+		"result":
+			if not match_over():
+				round_no += 1
+				start_round()
+			elif pick == 0: start_match()
+			else: _to_menu()

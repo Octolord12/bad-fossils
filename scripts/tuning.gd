@@ -1,0 +1,34 @@
+## dino fighting game meant for fun
+
+class_name Tuning
+## Every number that decides how the game feels. Change these first.
+## Times are in ticks: 60 ticks = 1 second.
+
+const ROUND_SECONDS := 60
+const ROUNDS_TO_WIN := 2
+const START_BONES := 3
+const SIZE_AT := [0, 5, 8]            # bones needed for size 1, 2, 3
+const SIZE_NAME := ["Hatchling", "Hunter", "Apex"]
+
+const GRAVITY := 0.42
+const SPEED := [3.0, 2.6, 2.2]        # by size
+const RUN_BONUS := 1.35
+const JUMP := [8.6, 8.9, 9.2]
+const JUMP_PULL_OUT := 0.34           # how much sinking a jump undoes
+
+const SINK_IDLE := [0.10, 0.13, 0.17] # per second, by size
+const SINK_MOVING := [0.035, 0.05, 0.07]
+const SINK_HIT_BONUS := 0.6           # extra power when fully sunk
+
+const LIGHT := {start = 5, active = 4, recover = 11, reach = 42, crack = 34, push = 3.0, stun = 13}
+const HEAVY := {start = 21, active = 5, recover = 20, reach = 46, crack = 100, push = 6.5, stun = 26}
+const POUNCE := {start = 12, miss = 24, hit = 12, crack = 70, push = 5.0, stun = 22, vx = 6.4, vy = -5.2}
+const DIVE := {start = 5, land = 14, crack = 60, push = 3.0, stun = 18, sink = 0.22}
+const ROAR := {time = 46, from = 16, to = 40, radius = 270.0}
+## Throwing spends one of your own bones. You always keep your last one.
+const THROW := {start = 10, time = 27, crack = 100, push = 4.5, stun = 20, vx = 7.6, vy = -1.6, drop = 0.11}
+const DODGE := {time = 17, safe = 12, cooldown = 26, speed = 6.6}
+
+## Seconds into the round when each rock breaks (left/right order is random).
+const ROCK_BREAKS := [20, 33, 46]
+const METEORS_FROM := 27

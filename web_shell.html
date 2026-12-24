@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Bad Fossils</title>
+<link rel="icon" href="index.icon.png"><link rel="apple-touch-icon" href="index.apple-touch-icon.png">
+<meta name="description" content="Two raptors, one tar pit, and an asteroid on the way. A pixel dino fighting game for one or two players.">
+<meta name="claude:search" content="Bad Fossils is a pixel-art dinosaur fighting game played in the browser. Two raptors fight over bones in a tar pit while an asteroid falls, against the computer or a second player on the same keyboard. Retro arcade look with a purple and orange sunset. Also a 2D versus fighter or brawler.">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;background:#22183e;color:#fff6e0;overflow:hidden;touch-action:none;font:16px/1.5 ui-monospace,Menlo,Consolas,monospace}
+canvas{display:block;outline:none;touch-action:none}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:14px;text-align:center;background:#22183e;padding:16px}
+#bar{width:min(280px,70vw);height:16px;border:4px solid #1c1026;background:#3a2a52;margin:auto}
+#fill{height:100%;width:0;background:#ffc45a}
+h1{margin:0;font-size:32px;line-height:1.1}p{margin:0}
+</style></head><body>
+<canvas id="canvas" tabindex="0">This game needs a browser with canvas support.</canvas>
+<div id="load"><h1>Bad Fossils</h1><div id="bar"><div id="fill"></div></div><p id="msg">Digging up the fossils</p></div>
+<script src="$GODOT_URL"></script>
+<script>
+{
+// The engine file is stored in parts; join them back together when Godot asks for it.
+const PARTS=/*PARTS*/[],TOTAL=/*TOTAL*/1,real=window.fetch.bind(window);
+const fill=document.getElementById('fill'),msg=document.getElementById('msg'),load=document.getElementById('load');
+let got=0;
+const part=async u=>{const r=await real(u);if(!r.ok)throw new Error('Could not load '+u);
+  const rd=r.body.getReader(),out=[];for(;;){const{done,value}=await rd.read();if(done)break;out.push(value);got+=value.length;fill.style.width=Math.min(100,got/TOTAL*100)+'%'}
+  return new Blob(out)};
+if(PARTS.length)window.fetch=(u,o)=>{const s=String(u&&u.url||u);
+  if(s.split('?')[0].endsWith('index.wasm'))return Promise.all(PARTS.map(part)).then(b=>new Response(new Blob(b),{headers:{'Content-Type':'application/wasm'}}));
+  if(s.split('?')[0].endsWith('index.pck'))return part('game.bin').then(b=>new Response(b));
+  return real(u,o)};
+const engine=new Engine($GODOT_CONFIG);
+engine.startGame(PARTS.length?{}:{onProgress:(n,t)=>{if(t>0)fill.style.width=Math.min(100,n/t*100)+'%'}}).then(()=>{load.remove();document.getElementById('canvas').focus()},e=>{msg.textContent='The game could not start: '+(e.message||e)});
+}
+</script></body></html>
