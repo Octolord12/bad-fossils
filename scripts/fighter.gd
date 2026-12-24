@@ -64,7 +64,7 @@ func hurtbox() -> Rect2:
 	return Rect2(position.x - left * s, position.y + sink * 26 * s - h, (back + front) * s, h)
 
 func in_tar() -> bool:
-	return on_ground and game.rock_under(position.x) < 0
+	return on_ground and (game.rock_under(position.x) < 0 or game.flooded())
 
 ## Too deep for a normal jump.
 func stuck() -> bool:
@@ -117,6 +117,8 @@ func step(bits: int) -> void:
 				Sfx.play("roar", 1.5)
 			elif dino == 2 and t >= Tuning.STOMP.start:
 				go("stomp")
+			elif dino == 3 and t >= Tuning.SWING.start:
+				go("swing")
 			elif dino == 0 and t >= Tuning.POUNCE.start:
 				go("pounce")
 				_leave_ground(Tuning.POUNCE.vy)
@@ -124,6 +126,7 @@ func step(bits: int) -> void:
 				Sfx.play("jump", 0.8)
 		"charge": _charge()
 		"stomp": _stomp()
+		"swing": _tail_swing()
 		"pounce":
 			if not hit_done and _touch(Tuning.POUNCE, 20, 26):
 				vel = Vector2(-2.0 * face, -4.0)
@@ -242,6 +245,21 @@ func _stomp() -> void:
 		if foe.on_ground and foe.safe == 0 and foe.state != "dead" and absf(gap) <= reach:
 			foe.take_hit(Tuning.STOMP, 1 if gap >= 0 else -1, power())
 	if t >= Tuning.STOMP.time: go("free")
+
+## The club comes over the top and lands on whoever is close, in front or behind.
+func _tail_swing() -> void:
+	vel.x *= 0.5
+	if t == 4:
+		game.shake = maxf(game.shake, 6.0)
+		game.splash(position.x + face * 40.0 * px(), 8)
+		Sfx.play("heavy", 0.8)
+	if t >= 4 and t < 10 and not hit_done:
+		var gap := foe.position.x - position.x
+		var close := absf(gap) <= Tuning.SWING.reach * px() and foe.position.y > position.y - 60.0 * px()
+		if close and foe.safe == 0 and foe.state != "dead":
+			hit_done = true
+			foe.take_hit(Tuning.SWING, 1 if gap >= 0 else -1, power())
+	if t >= (Tuning.SWING.time if hit_done else Tuning.SWING.miss): go("free")
 
 ## Head down and run. Stops on a hit, at a wall, or when it runs out of breath.
 func _charge() -> void:
@@ -408,6 +426,7 @@ func _animate(dir: int) -> void:
 		"land": _show("latched" if dino == 1 and stun_for == Tuning.CHARGE.hit and t < 8 else "land", 0)
 		"stomp": _show("latched" if t < 12 else "land", 0)
 		"charge": _show("run", int(t / 3))
+		"swing": _show("pounce" if t < 4 else ("latched" if t < 18 else "land"), 0)
 		"dead": _show("dead", mini(5, int(t / 7)))
 	queue_redraw()
 

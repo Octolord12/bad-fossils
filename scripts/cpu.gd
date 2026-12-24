@@ -40,6 +40,9 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 		return
 	# 1. Don't drown.
 	if me.in_tar() and me.sink > [0.62, 0.45, 0.34][level]:
+		if game.flooded() and game.rock_under(me.position.x) >= 0:
+			tap = Pad.JUMP     # already on a platform, so hop in place
+			return
 		var r: float = game.nearest_rock(me.position.x)
 		hold = toward if r < 0 else (Pad.RIGHT if r > me.position.x else Pad.LEFT)
 		tap = Pad.JUMP
@@ -50,6 +53,9 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 		return
 	if good and foe.dino == 2 and foe.state == "ready" and dist < 200:
 		tap = Pad.JUMP
+		return
+	if good and foe.dino == 3 and foe.state == "ready" and dist < 90.0 * foe.px() and me.dodge_wait == 0:
+		tap = Pad.DODGE     # back out from under the club
 		return
 	if good and foe.state == "charge" and dist < 180:
 		tap = Pad.JUMP
@@ -90,7 +96,7 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 	else:
 		hold = toward
 		if _blocked(me, hold, game): tap = Pad.JUMP
-		elif good and dist < reach + (45 if me.dino == 2 else 110) and randf() < 0.3: tap = Pad.POUNCE
+		elif good and dist < reach + (45 if me.dino == 2 else (20 if me.dino == 3 else 110)) and randf() < 0.3: tap = Pad.POUNCE
 		elif good and randf() < 0.07: tap = Pad.JUMP
 
 ## True when a rock edge or a gap is just ahead.

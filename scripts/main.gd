@@ -35,6 +35,9 @@ var words := []               # {who, text, age}
 var hitstop := 0
 var shake := 0.0
 var next_bone := 0
+var golden_at := 0             # when this round's golden bone drops
+var event := SHOWER
+var event_at := 0              # when this round's random event is announced
 var next_meteor := 0
 var ticks := 0
 
@@ -47,8 +50,14 @@ var menu_rects := []
 var phone := OS.has_feature("web_ios") or OS.has_feature("web_android") or (OS.has_feature("web_macos") and DisplayServer.is_touchscreen_available())   # iPads say they are Macs
 var upright := false            # a phone held upright
 var rung := -1                  # which arcade ladder fight, -1 when not on the ladder
-const RUNGS := [[0, 0], [1, 1], [2, 2], [2, 2]]   # [rival dino, how smart], the last is the boss
+const RUNGS := [[0, 0], [1, 1], [3, 1], [2, 2], [2, 2]]   # [rival dino, how smart], the last is the boss
 const BOSS_BONES := 6
+const GOLDEN_WORTH := 3
+const SHOWER := 0              # random events: one of these hits once a round
+const TIDE := 1
+const EVENT_WARN := 120        # ticks between the banner and the trouble
+const EVENT_LEN := 360
+const TIDE_RISE := 26.0        # how far up the pit comes, over the platforms
 
 var rng := RandomNumberGenerator.new()   # anything that changes the fight, so both online games agree
 var net: Net
@@ -72,7 +81,7 @@ func _ready() -> void:
 	for f: FontFile in [font, bold]:
 		f.antialiasing = TextServer.FONT_ANTIALIASING_NONE
 		f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
-	for n in ["sky_dusk", "sky_doom", "mountains", "jungle", "slab_a", "slab_b", "bone", "asteroid", "meteor", "raptor1", "raptor2", "trike1", "trike2", "rex1", "rex2"]:
+	for n in ["sky_dusk", "sky_doom", "mountains", "jungle", "slab_a", "slab_b", "bone", "asteroid", "meteor", "raptor1", "raptor2", "trike1", "trike2", "rex1", "rex2", "ankylo1", "ankylo2"]:
 		art[n] = load("res://art/%s.png" % n)
 	world = Node2D.new()
 	add_child(world)
@@ -149,6 +158,10 @@ func start_round() -> void:
 	drop_bone(Vector2(320, 40), Vector2.ZERO, -1)
 	fight_ticks = 0
 	next_bone = 420
+	golden_at = rng.randi_range(12, 32) * 60
+	event = rng.randi_range(SHOWER, TIDE)
+	event_at = rng.randi_range(18, 40) * 60
+	if absi(event_at - golden_at) < 180: event_at = golden_at + 180   # one banner at a time
 	next_meteor = int(arena().bombs) * 60
 	hitstop = 0
 	shake = 0.0
@@ -212,6 +225,8 @@ func _fight_tick(given: Array) -> void:
 			bits = Pad.read(i)
 			if i == 0 and vs_cpu: bits |= Pad.read(1) | touch.bits
 		fighters[i].step(bits)
+	if fight_ticks == event_at: Sfx.play("roar", 0.6)
+	if flooded(): shake = maxf(shake, 1.5)
 	_step_rocks()
 	_step_thrown()
 	_step_bones()
@@ -253,6 +268,19 @@ func rock_under(x: float) -> int:
 		var r: Dictionary = rocks[i]
 		if r.fall == 0.0 and x >= r.x and x <= r.x + r.w: return i
 	return -1
+
+func event_on(kind: int) -> bool:
+	var t := fight_ticks - event_at - EVENT_WARN
+	return event == kind and t >= 0 and t < EVENT_LEN
+
+func flooded() -> bool:
+	return event_on(TIDE)
+
+## Where the top of the pit is right now. It swells up and drains away over half a second.
+func surface() -> float:
+	if not flooded(): return TAR_Y
+	var t := fight_ticks - event_at - EVENT_WARN
+	return TAR_Y - TIDE_RISE * clampf(minf(t, EVENT_LEN - t) / 30.0, 0.0, 1.0)
 
 func floor_at(x: float) -> float:
 	return ROCK_Y if rock_under(x) >= 0 else TAR_Y
@@ -312,6 +340,7 @@ func _step_bones() -> void:
 			drop_bone(Vector2(x, TAR_Y), Vector2(rng.randf_range(-0.6, 0.6), -7.5), -1)
 			splash(x, 12)
 			Sfx.play("splat", 1.3)
+	if mode == "fight" and fight_ticks == golden_at: _drop_golden()
 	for b in bones:
 		b.age += 1
 		var ground := floor_at(b.p.x) - 6.0
@@ -336,8 +365,20 @@ func _step_bones() -> void:
 		if takers.size() > 1 and absf(takers[1].position.x - b.p.x) < absf(f.position.x - b.p.x): f = takers[1]
 		b.tar = 9.0
 		for i in 6: _fx(b.p, Vector2(randf_range(-2, 2), randf_range(-3, 0)), CREAM, 2)
-		f.gain_bone()
+		for k in (GOLDEN_WORTH if b.has("gold") else 1): f.gain_bone()
 	bones = bones.filter(func(b): return b.tar < 1.0)
+
+## Falls from the sky onto a platform that's still standing.
+func _drop_golden() -> void:
+	var up := rocks.filter(func(r): return r.fall == 0.0)
+	var x := rng.randf_range(90, 550)
+	if not up.is_empty():
+		var r: Dictionary = up[rng.randi() % up.size()]
+		x = r.x + rng.randf_range(30.0, r.w - 30.0)
+	drop_bone(Vector2(x, 40), Vector2.ZERO, -1)
+	bones.back().gold = true
+	bones.back().v.y = 0.1
+	Sfx.play("grow", 1.4)
 
 func throw_bone(p: Vector2, v: Vector2, who: Fighter) -> void:
 	thrown.append({p = p, v = v, who = who, power = who.power(), spin = 0})
@@ -374,6 +415,8 @@ func pull_bones(f: Fighter, radius: float) -> void:
 func nearest_bone(x: float) -> float:
 	var best := -1.0
 	for b in bones:
+		if b.has("gold") and b.tar < 0.8: return b.p.x     # worth crossing the arena for
+	for b in bones:
 		if b.tar < 0.8 and (best < 0 or absf(b.p.x - x) < absf(best - x)): best = b.p.x
 	return best
 
@@ -381,6 +424,7 @@ func nearest_bone(x: float) -> float:
 
 func _step_meteors() -> void:
 	next_meteor -= 1
+	if event_on(SHOWER): next_meteor = mini(next_meteor, 26)
 	if next_meteor <= 0 and fight_ticks < Tuning.ROUND_SECONDS * 60 - 90:
 		var late := float(fight_ticks) / (Tuning.ROUND_SECONDS * 60)
 		next_meteor = int(lerpf(230, 90, clampf((late - 0.45) * 2.0, 0, 1)) * float(arena().often))
@@ -415,7 +459,7 @@ func burst(p: Vector2, dir: int, n: int) -> void:
 	for i in n: _fx(p, Vector2(dir * randf_range(0.5, 5), randf_range(-4, 2)), [CREAM, HOT, Color("ae2334")][i % 3], 4 if i % 2 else 2)
 
 func splash(x: float, n: int) -> void:
-	for i in n: _fx(Vector2(x + randf_range(-22, 22), TAR_Y), Vector2(randf_range(-2, 2), randf_range(-5, -1.5)), Maps.SPLASH[map][0 if i % 3 else 1], 4)
+	for i in n: _fx(Vector2(x + randf_range(-22, 22), surface()), Vector2(randf_range(-2, 2), randf_range(-5, -1.5)), Maps.SPLASH[map][0 if i % 3 else 1], 4)
 
 func say(f: Fighter, text: String) -> void:
 	words.append({who = f, text = text, age = 0})
@@ -476,12 +520,18 @@ func _paint_front(c: CanvasItem) -> void:
 		var flat: bool = b.v == Vector2.ZERO or int(b.spin) % 2 == 0
 		var p := Vector2(b.p.x, b.p.y + bob + b.tar * 16).round()
 		if b.tar > 0.65 and int(ticks / 4) % 2: continue
-		c.draw_circle(p, 17, Color(1, 0.95, 0.75, 0.16))
-		if flat: c.draw_texture_rect(art.bone, Rect2(p - Vector2(15, 9), Vector2(30, 18)), false)
-		else:
-			c.draw_set_transform(p, PI / 2)
-			c.draw_texture_rect(art.bone, Rect2(-15, -9, 30, 18), false)
-			c.draw_set_transform(Vector2.ZERO)
+		if flooded() and b.tar == 0.0: p.y = minf(p.y, surface() - 8)     # bones float
+		var gold: bool = b.has("gold")
+		var big := 1.4 if gold else 1.0
+		var tint := Color(1.5, 1.1, 0.15) if gold else Color.WHITE
+		c.draw_circle(p, 26 if gold else 17, Color(1, 0.8, 0.2, 0.35) if gold else Color(1, 0.95, 0.75, 0.16))
+		c.draw_set_transform(p, 0.0 if flat else PI / 2)
+		c.draw_texture_rect(art.bone, Rect2(Vector2(-15, -9) * big, Vector2(30, 18) * big), false, tint)
+		c.draw_set_transform(Vector2.ZERO)
+		if gold:
+			for k in 4:
+				var a := ticks * 0.07 + k * PI / 2
+				c.draw_rect(Rect2((p + Vector2(cos(a), sin(a)) * 27).round(), Vector2(3, 3)), CREAM)
 	for b in thrown:
 		c.draw_set_transform(b.p.round(), int(b.spin / 3) % 4 * PI / 2)
 		c.draw_texture_rect(art.bone, Rect2(-20, -12, 40, 24), false)
@@ -490,7 +540,10 @@ func _paint_front(c: CanvasItem) -> void:
 		if m.wait == 0:
 			c.draw_texture_rect(art.meteor, Rect2(m.x + (TAR_Y - m.y) * 0.25 - 14, m.y - 14, 28, 28), false)
 	# The pit covers anything that has sunk below the surface.
-	Maps.paint_pit(c, self, map, TAR_Y)
+	Maps.paint_pit(c, self, map, surface())
+	if flooded():     # show where the drowned platforms are
+		for r in rocks:
+			if r.fall == 0.0: c.draw_rect(Rect2(r.x + 2, ROCK_Y, r.w - 4, 2), Color(1, 0.95, 0.75, 0.45))
 	# Rock faces poke up in front of the tar line.
 	for r in rocks:
 		if r.fall == 0.0: c.draw_rect(Rect2(r.x + 4, TAR_Y + 6, r.w - 8, 2), Maps.PIT[map][1])
@@ -562,6 +615,10 @@ func _paint_hud(c: CanvasItem) -> void:
 			_text(c, "Be the heaviest when it lands", Vector2(320, 180), 16, HOT, 1)
 		"fight":
 			if fight_ticks < 40: _text(c, "Fight!", Vector2(320, 150), 48, HOT, 1)
+			elif fight_ticks >= golden_at and fight_ticks < golden_at + 100: _text(c, "Golden bone!", Vector2(320, 90), 32, HOT, 1)
+			elif fight_ticks >= event_at and fight_ticks < event_at + 110:
+				var news := "Meteor shower!" if event == SHOWER else "The %s is rising!" % str(arena().pit)
+				_text(c, news, Vector2(320, 90), 32, Color("ff5a36"), 1)
 			elif left <= 10 and left > 7: _text(c, "Impact!" if left == 0 else "Brace!", Vector2(320, 90), 32, Color("ff5a36"), 1)
 		"impact":
 			var a := clampf((clock - 8) / 14.0, 0, 1) if clock < 60 else clampf(1.0 - (clock - 60) / 40.0, 0, 1)
@@ -630,7 +687,7 @@ func _paint_menu(c: CanvasItem) -> void:
 		_text(c, "How to play", Vector2(24, 40), 32)
 		var tips := ["Hits knock bones loose. Grab them to grow.", "Bigger dinos hit harder but sink faster.", "Sunk deep in tar? Mash jump. It costs a bone.", "The deeper you are, the harder you hit.", "Heaviest dino when the asteroid lands wins."]
 		for i in tips.size(): _text(c, tips[i], Vector2(24, 66 + i * 18), 16, HOT if i == 4 else CREAM, 0, font)
-		var rows := [["", "Player 1", "Player 2", "What it does"], ["Move", "A D", "< >", "Hold to run"], ["Jump", "W", "Up", "Any attack in the air dives"], ["Dodge", "S", "Down", "Hop back, can't be hit"], ["Bite", "F", "J", "Fast"], ["Heavy", "G", "K", "Slow, knocks a bone off"], ["Leap", "H", "L", "Trike charges, Rex stomps"], ["Roar", "R", "I", "Pulls bones to you"], ["Throw", "E", "U", "Costs you a bone"]]
+		var rows := [["", "Player 1", "Player 2", "What it does"], ["Move", "A D", "< >", "Hold to run"], ["Jump", "W", "Up", "Any attack in the air dives"], ["Dodge", "S", "Down", "Hop back, can't be hit"], ["Bite", "F", "J", "Fast"], ["Heavy", "G", "K", "Slow, knocks a bone off"], ["Leap", "H", "L", "Each dino's own move"], ["Roar", "R", "I", "Pulls bones to you"], ["Throw", "E", "U", "Costs you a bone"]]
 		for i in rows.size():
 			for k in 4: _text(c, rows[i][k], Vector2([24, 104, 224, 344][k], 165 + i * 17), 16, HOT if i == 0 or k == 0 else CREAM, 0, font)
 		_button(c, Rect2(24, 318, 120, 28), "Back", true)
@@ -638,7 +695,8 @@ func _paint_menu(c: CanvasItem) -> void:
 		return
 	var one: int = picks[0]
 	var two: int = picks[1]
-	var small := 2 if one > 0 or two > 0 else 3
+	var small := 2.0 if one > 0 or two > 0 else 3.0
+	if one == 3 or two == 3: small = 1.5     # the long one needs the room
 	_dino(c, art[Tuning.DINOS[one].art + "1"], 14 + [4, 5, 5, 5, 6, 0][int(ticks / 26) % 6], Vector2(392, 283), small, 1)
 	_dino(c, art[Tuning.DINOS[two].art + "2"], 24 + [0, 1, 2, 3, 4, 5][int(ticks / 12) % 6], Vector2(560, 283), small, -1)
 	_text(c, "Bad Dinos", Vector2(24, 72), 48)
@@ -647,7 +705,7 @@ func _paint_menu(c: CanvasItem) -> void:
 	for i in items.size(): _button(c, Rect2(26, 112 + i * 31, 236, 26), items[i], i == pick)
 	_text(c, "Raptor art by Pixramen", Vector2(628, 350), 8, CREAM, 2, font)
 
-const ABOUT := [["Quick and balanced", "Leap: pounce"], ["Tough but slow", "Leap: horn charge"], ["Hits hardest, sinks fast", "Leap: ground stomp"]]
+const ABOUT := [["Quick and balanced", "Leap: pounce"], ["Tough but slow", "Leap: horn charge"], ["Hits hardest, sinks fast", "Leap: ground stomp"], ["Slow and armored", "Leap: tail swing"]]
 
 ## One card per dino. You pick first, then the other side.
 func _paint_select(c: CanvasItem) -> void:
@@ -657,14 +715,14 @@ func _paint_select(c: CanvasItem) -> void:
 	if online: title = "Waiting for rival..." if chosen else "Pick your dino"
 	_text(c, title, Vector2(320, 44), 32, TEAM[sel], 1)
 	for i in Tuning.DINOS.size():
-		var r := Rect2(20 + i * 204, 60, 192, 240)
+		var r := Rect2(12 + i * 155, 60, 150, 240)
 		var on := i == pick
 		var cx := r.get_center().x
 		menu_rects.append(r)
 		c.draw_rect(r.grow(3), HOT if on else Color("3a2a52"))
 		c.draw_rect(r, Color("2a1c40"))
 		var fr: int = 2 + int(ticks / 6) % 6 if on else int(ticks / 24) % 2
-		_dino(c, art[Tuning.DINOS[i].art + str(sel + 1)], fr, Vector2(cx, 172), 2, 1)
+		_dino(c, art[Tuning.DINOS[i].art + str(sel + 1)], fr, Vector2(cx, 172), 1.25 if i == 3 else 1.5, 1)
 		_text(c, Tuning.DINOS[i].name, Vector2(cx, 204), 16, HOT if on else CREAM, 1)
 		for k in 2: _text(c, ABOUT[i][k], Vector2(cx, 228 + k * 18), 8, CREAM, 1, font)
 		if sel == 1 and picks[0] == i and not online:
@@ -723,7 +781,7 @@ func _paint_lobby(c: CanvasItem) -> void:
 			for i in KEYPAD.size():
 				_button(c, Rect2(170 + (i % 3) * 104, 136 + int(i / 3.0) * 42, 92, 34), KEYPAD[i], i == pick)
 
-func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: int, face: int) -> void:
+func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: float, face: int) -> void:
 	c.draw_set_transform(at, 0, Vector2(face, 1))
 	c.draw_texture_rect_region(tex, Rect2(-62 * s, -65 * s, 128 * s, 66 * s), Rect2((fr % 8) * 128, int(fr / 8.0) * 66, 128, 66))
 	c.draw_set_transform(Vector2.ZERO)

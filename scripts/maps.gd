@@ -9,7 +9,7 @@ const LIST := [
 	{name = "Ice Lake", blurb = "Slippery, cracking", pit = "icy water", sink = 1.0, grip = 0.12, bombs = 27, often = 1.0, wear = true, sway = 0.0},
 	{name = "Jungle", blurb = "Swaying branches", pit = "swamp", sink = 0.9, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 18.0},
 ]
-const LADDER := [0, 2, 3, 1]     # which arena each arcade ladder fight is in
+const LADDER := [0, 2, 0, 3, 1]     # which arena each arcade ladder fight is in
 
 ## pit colour, its bright edge, its dark streaks
 const PIT := [
