@@ -20,6 +20,7 @@ var winner := -1
 var reason := ""
 var paused_from := ""
 var demo := false             # computer against computer, used for testing
+var picks := [0, 1]           # which dino each side plays, see Tuning.DINOS
 
 var fighters: Array[Fighter] = []
 var cpus := [Cpu.new(), Cpu.new()]
@@ -47,7 +48,7 @@ func _ready() -> void:
 	for f: FontFile in [font, bold]:
 		f.antialiasing = TextServer.FONT_ANTIALIASING_NONE
 		f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
-	for n in ["sky_dusk", "sky_doom", "mountains", "jungle", "slab_a", "slab_b", "bone", "asteroid", "meteor", "raptor1", "raptor2"]:
+	for n in ["sky_dusk", "sky_doom", "mountains", "jungle", "slab_a", "slab_b", "bone", "asteroid", "meteor", "raptor1", "raptor2", "trike1", "trike2"]:
 		art[n] = load("res://art/%s.png" % n)
 	world = Node2D.new()
 	add_child(world)
@@ -95,6 +96,7 @@ func start_round() -> void:
 		var f := Fighter.new()
 		f.z_index = 10 + i
 		world.add_child(f)
+		f.dino = picks[i]
 		f.setup(self, i, 105.0 if i == 0 else 535.0)
 		fighters.append(f)
 		cpus[i] = Cpu.new()
@@ -510,7 +512,8 @@ func _button(c: CanvasItem, r: Rect2, label: String, on: bool) -> void:
 	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, 6)).round(), label, 0, -1, 16, DARK if on else CREAM)
 
 func menu_items() -> Array:
-	return ["Fight the computer", "Computer: " + ["easy", "normal", "hard"][level], "Two players", "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
+	var who := ["You: ", "Rival: "]
+	return ["Fight the computer", who[0] + Tuning.DINOS[picks[0]].name, who[1] + Tuning.DINOS[picks[1]].name, "Computer: " + ["easy", "normal", "hard"][level], "Two players", "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
 
 func _paint_menu(c: CanvasItem) -> void:
 	menu_rects.clear()
@@ -519,18 +522,21 @@ func _paint_menu(c: CanvasItem) -> void:
 		_text(c, "How to play", Vector2(24, 40), 32)
 		var tips := ["Hits knock bones loose. Grab them to grow.", "Bigger dinos hit harder but sink faster.", "Sunk deep in tar? Mash jump. It costs a bone.", "The deeper you are, the harder you hit.", "Heaviest dino when the asteroid lands wins."]
 		for i in tips.size(): _text(c, tips[i], Vector2(24, 66 + i * 18), 16, HOT if i == 4 else CREAM, 0, font)
-		var rows := [["", "Player 1", "Player 2", "What it does"], ["Move", "A D", "< >", "Hold to run"], ["Jump", "W", "Up", "Any attack in the air dives"], ["Dodge", "S", "Down", "Hop back, can't be hit"], ["Bite", "F", "J", "Fast"], ["Heavy", "G", "K", "Slow, knocks a bone off"], ["Leap", "H", "L", "Long jump attack"], ["Roar", "R", "I", "Pulls bones to you"], ["Throw", "E", "U", "Costs you a bone"]]
+		var rows := [["", "Player 1", "Player 2", "What it does"], ["Move", "A D", "< >", "Hold to run"], ["Jump", "W", "Up", "Any attack in the air dives"], ["Dodge", "S", "Down", "Hop back, can't be hit"], ["Bite", "F", "J", "Fast"], ["Heavy", "G", "K", "Slow, knocks a bone off"], ["Leap", "H", "L", "Leap. Triceratops: horn charge"], ["Roar", "R", "I", "Pulls bones to you"], ["Throw", "E", "U", "Costs you a bone"]]
 		for i in rows.size():
 			for k in 4: _text(c, rows[i][k], Vector2([24, 104, 224, 344][k], 165 + i * 17), 16, HOT if i == 0 or k == 0 else CREAM, 0, font)
 		_button(c, Rect2(24, 318, 120, 28), "Back", true)
 		_text(c, "Gamepads work too. Esc pauses.", Vector2(164, 338), 16, CREAM, 0, font)
 		return
-	_dino(c, art.raptor1, 14 + [4, 5, 5, 5, 6, 0][int(ticks / 26) % 6], Vector2(392, 283), 3, 1)
-	_dino(c, art.raptor2, 24 + [0, 1, 2, 3, 4, 5][int(ticks / 12) % 6], Vector2(560, 283), 3, -1)
+	var one: int = picks[0]
+	var two: int = picks[1]
+	var small := 2 if one == 1 or two == 1 else 3
+	_dino(c, art[Tuning.DINOS[one].art + "1"], 14 + [4, 5, 5, 5, 6, 0][int(ticks / 26) % 6], Vector2(392, 283), small, 1)
+	_dino(c, art[Tuning.DINOS[two].art + "2"], 24 + [0, 1, 2, 3, 4, 5][int(ticks / 12) % 6], Vector2(560, 283), small, -1)
 	_text(c, "Bad Dinos", Vector2(24, 72), 48)
 	_text(c, "Eat bones. Get huge. Don't sink.", Vector2(26, 96), 16, HOT, 0, font)
 	var items := menu_items()
-	for i in items.size(): _button(c, Rect2(26, 118 + i * 33, 236, 27), items[i], i == pick)
+	for i in items.size(): _button(c, Rect2(26, 112 + i * 31, 236, 26), items[i], i == pick)
 	_text(c, "Raptor art by Pixramen", Vector2(628, 350), 8, CREAM, 2, font)
 
 func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: int, face: int) -> void:
@@ -599,12 +605,13 @@ func _choose() -> void:
 	match mode:
 		"menu":
 			match pick:
-				0, 2:
+				0, 4:
 					vs_cpu = pick == 0
 					start_match()
-				1: level = (level + 1) % 3
-				3: set_mode("help")
-				4: Sfx.set_muted(not Sfx.muted)
+				1, 2: picks[pick - 1] = (picks[pick - 1] + 1) % Tuning.DINOS.size()
+				3: level = (level + 1) % 3
+				5: set_mode("help")
+				6: Sfx.set_muted(not Sfx.muted)
 		"help": set_mode("menu")
 		"paused":
 			if pick == 0: mode = paused_from

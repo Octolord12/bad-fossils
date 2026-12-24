@@ -45,6 +45,9 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 	if good and game.meteor_near(me.position.x, 34.0 * me.px()):
 		hold = Pad.RIGHT if me.position.x < 320 else Pad.LEFT
 		return
+	if good and foe.state == "charge" and dist < 180:
+		tap = Pad.JUMP
+		return
 	if good and dist < reach * 1.2 and foe.state in ["heavy", "ready"] and randf() < 0.7:
 		tap = Pad.DODGE
 		return

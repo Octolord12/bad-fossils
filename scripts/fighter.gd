@@ -10,6 +10,7 @@ const BODY := Color("fff6e0")
 
 var game
 var id := 0
+var dino := 0                 # index into Tuning.DINOS
 var foe: Fighter
 var tex: Texture2D
 var vel := Vector2.ZERO
@@ -41,10 +42,13 @@ var anim_clock := 0.0
 func setup(g, i: int, x: float) -> void:
 	game = g
 	id = i
-	tex = load("res://art/raptor%d.png" % (i + 1))
+	tex = load("res://art/%s%d.png" % [kind().art, i + 1])
 	bones = Tuning.START_BONES
 	face = 1 if i == 0 else -1
 	position = Vector2(x, game.floor_at(x))
+
+func kind() -> Dictionary:
+	return Tuning.DINOS[dino]
 
 func px() -> int:
 	return size + 2
@@ -52,8 +56,11 @@ func px() -> int:
 func hurtbox() -> Rect2:
 	var s := px()
 	var low := state == "ready" or state == "dodge"
-	var h := (14 if low else 25) * s
-	return Rect2(position.x - 17 * s, position.y + sink * 26 * s - h, 38 * s if face > 0 else 34 * s, h)
+	var h: float = (14 if low else kind().tall) * s
+	var back: int = kind().back
+	var front: int = kind().front if face > 0 or dino > 0 else kind().back
+	var left: int = back if face > 0 or dino == 0 else front
+	return Rect2(position.x - left * s, position.y + sink * 26 * s - h, (back + front) * s, h)
 
 func in_tar() -> bool:
 	return on_ground and game.rock_under(position.x) < 0
@@ -104,11 +111,15 @@ func step(bits: int) -> void:
 		"heavy": _swing(Tuning.HEAVY, dir)
 		"ready":
 			vel.x *= 0.7
-			if t >= Tuning.POUNCE.start:
+			if dino == 1 and t >= Tuning.CHARGE.start:
+				go("charge")
+				Sfx.play("roar", 1.5)
+			elif dino == 0 and t >= Tuning.POUNCE.start:
 				go("pounce")
 				_leave_ground(Tuning.POUNCE.vy)
 				vel.x = Tuning.POUNCE.vx * face
 				Sfx.play("jump", 0.8)
+		"charge": _charge()
 		"pounce":
 			if not hit_done and _touch(Tuning.POUNCE, 20, 26):
 				vel = Vector2(-2.0 * face, -4.0)
@@ -155,14 +166,14 @@ func _free(dir: int) -> void:
 			var d := foe.position.x - position.x
 			if absf(d) > 6: face = 1 if d > 0 else -1
 		walk_ticks = walk_ticks + 1 if dir != 0 else 0
-		var sp: float = Tuning.SPEED[size]
+		var sp: float = Tuning.SPEED[size] * kind().speed
 		if walk_ticks > 16 and dir == face: sp *= Tuning.RUN_BONUS
 		if in_tar(): sp *= 0.78 - 0.45 * sink
 		vel.x = move_toward(vel.x, dir * sp, 0.55)
 		if pressed(Pad.JUMP):
 			if stuck(): _struggle()
 			else:
-				_leave_ground(-Tuning.JUMP[size])
+				_leave_ground(-Tuning.JUMP[size] * kind().jump)
 				Sfx.play("jump", 1.2 - 0.15 * size)
 		elif pressed(Pad.LIGHT): go("light")
 		elif pressed(Pad.HEAVY): go("heavy")
@@ -210,10 +221,29 @@ func _struggle() -> void:
 	if bones > 1: lose_bone(-face, 1)
 	sink = 0.0
 	safe = Tuning.ESCAPE.safe
-	vel.y = -Tuning.JUMP[size]
+	vel.y = -Tuning.JUMP[size] * kind().jump
 	on_ground = false
 	game.say(self, "Broke free!")
 	Sfx.play("jump", 0.8)
+
+## Head down and run. Stops on a hit, at a wall, or when it runs out of breath.
+func _charge() -> void:
+	vel.x = face * Tuning.CHARGE.speed * (1.0 - 0.6 * sink)
+	if t % 6 == 1:
+		game.splash(position.x, 3)
+	if not hit_done and _touch(Tuning.CHARGE, 40, 22):
+		go("land")
+		hit_done = true
+		stun_for = Tuning.CHARGE.hit
+		vel.x = -2.0 * face
+	# Digs its feet in at a ledge instead of flinging itself into the tar.
+	elif on_ground and game.rock_under(position.x) >= 0 and game.rock_under(position.x + face * 22.0) < 0:
+		go("land")
+		stun_for = Tuning.CHARGE.miss
+		vel.x = 0.0
+	elif t >= Tuning.CHARGE.run or (face > 0 and position.x >= 616.0) or (face < 0 and position.x <= 24.0):
+		go("land")
+		stun_for = Tuning.CHARGE.miss
 
 func _swing(a: Dictionary, dir: int) -> void:
 	vel.x = move_toward(vel.x, dir * 0.8, 0.3)
@@ -238,7 +268,7 @@ func _touch(a: Dictionary, reach: int, tall: int) -> bool:
 func take_hit(a: Dictionary, dir: int, p: float) -> void:
 	combo += 1
 	combo_clock = 50
-	crack += a.crack * p
+	crack += a.crack * p * kind().armor
 	flash = 5
 	go("stun")
 	stun_for = a.stun
@@ -300,7 +330,7 @@ func _move() -> void:
 	# Two grounded dinos shove each other apart. The bigger one moves less.
 	if on_ground and foe.on_ground and state != "dead" and foe.state != "dead" and state != "dodge":
 		var gap := position.x - foe.position.x
-		var need := 11.0 * (px() + foe.px())
+		var need: float = 11.0 * (px() * kind().width + foe.px() * foe.kind().width)
 		if absf(gap) < need:
 			var push := (need - absf(gap)) * 0.12 * (1.0 - 0.2 * (size - foe.size))
 			var want := clampf(position.x + (push if gap >= 0 else -push), 24.0, 616.0)
@@ -332,6 +362,7 @@ func _sinking(dir: int) -> void:
 		var moving := dir != 0 and state == "free"
 		var rate: float = Tuning.SINK_MOVING[size] if moving else Tuning.SINK_IDLE[size]
 		if state == "dead": rate = 0.35
+		else: rate *= kind().sink
 		sink = minf(1.0, sink + rate / 60.0)
 		if sink >= 1.0 and state != "dead": die("tar")
 	elif on_ground:
@@ -357,7 +388,8 @@ func _animate(dir: int) -> void:
 		"throw": _show("bite", 4 if t < 5 else (5 if t < 10 else 0))
 		"dodge": _show("run", 5 - int(t / 3) % 6)
 		"stun": _show("hit", 0)
-		"land": _show("land", 0)
+		"land": _show("latched" if dino == 1 and stun_for == Tuning.CHARGE.hit and t < 8 else "land", 0)
+		"charge": _show("run", int(t / 3))
 		"dead": _show("dead", mini(5, int(t / 7)))
 	queue_redraw()
 
