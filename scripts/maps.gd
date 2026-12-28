@@ -9,6 +9,7 @@ const LIST := [
 	{name = "Ice Lake", blurb = "Slippery, cracking", pit = "icy water", sink = 1.0, grip = 0.12, bombs = 27, often = 1.0, wear = true, sway = 0.0},
 	{name = "Jungle", blurb = "Swaying branches", pit = "swamp", sink = 0.9, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 18.0},
 ]
+# To change how an arena plays, edit its row above. To change how it looks, edit the code below.
 const LADDER := [0, 2, 0, 3, 1]     # which arena each arcade ladder fight is in
 
 ## pit colour, its bright edge, its dark streaks
@@ -18,28 +19,34 @@ const PIT := [
 	[Color("14365c"), Color("bfeaff"), Color("2a5d8c")],
 	[Color("1e3320"), Color("7a9a3a"), Color("35532c")],
 ]
+# Particle colors for splashes, one pair per arena.
 const SPLASH := [
 	[Color("3a2a52"), Color("6b5490")],
 	[Color("e8602c"), Color("ffc45a")],
 	[Color("7fc4e8"), Color("e8faff")],
 	[Color("4d7030"), Color("9ab84a")],
 ]
+# Color tints that recolor the same art for Volcano, Ice Lake and Jungle.
 const WARM := Color(1.15, 0.62, 0.5)
 const COLD := Color(0.65, 0.9, 1.35)
 const LEAFY := Color(0.62, 1.05, 0.7)
 
+# Draws the sky, fading to the doom sky as the end gets close. m is the arena number.
 static func paint_back(c: CanvasItem, game, m: int, d: float) -> void:
 	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY][m]
 	c.draw_rect(Rect2(-40, -40, 720, 440), Color("22183e"))
 	c.draw_texture(game.art.sky_dusk, Vector2.ZERO, tint)
 	c.draw_texture(game.art.sky_doom, Vector2.ZERO, Color(1, 1, 1, smoothstep(0.45, 0.95, d)))
 
+# Draws the far background of each arena.
 static func paint_scenery(c: CanvasItem, game, m: int) -> void:
 	var t: int = game.ticks
 	match m:
+		# Tar Pit: mountains and jungle.
 		0:
 			c.draw_texture(game.art.mountains, Vector2.ZERO)
 			c.draw_texture(game.art.jungle, Vector2.ZERO)
+		# Volcano: the mountain, lava streams and rising smoke.
 		1:
 			c.draw_texture(game.art.mountains, Vector2.ZERO, WARM)
 			c.draw_colored_polygon(PackedVector2Array([Vector2(90, 298), Vector2(262, 128), Vector2(310, 128), Vector2(500, 298)]), Color("3a1a24"))
@@ -50,6 +57,7 @@ static func paint_scenery(c: CanvasItem, game, m: int) -> void:
 			for i in 8:
 				var p := fmod(t * 0.004 + i * 0.125, 1.0)
 				c.draw_circle(Vector2(286 + sin(i * 2.0 + p * 4) * 24 + p * 50, 122 - p * 110), 5 + p * 16, Color(0.16, 0.09, 0.12, 0.55 * (1.0 - p)))
+		# Ice Lake: icy peaks and falling snow.
 		2:
 			c.draw_texture(game.art.mountains, Vector2.ZERO, COLD)
 			for i in 7:
@@ -61,6 +69,7 @@ static func paint_scenery(c: CanvasItem, game, m: int) -> void:
 				var x := fmod(i * 83.0 + sin(t * 0.02 + i) * 14 + 640, 640.0)
 				var y := fmod(i * 47.0 + t * (0.4 + (i % 3) * 0.2), 296.0)
 				c.draw_rect(Rect2(roundf(x), roundf(y), 2, 2), Color(1, 1, 1, 0.75))
+		# Jungle: hanging vines and leaves.
 		3:
 			c.draw_texture(game.art.mountains, Vector2.ZERO, LEAFY)
 			c.draw_texture(game.art.jungle, Vector2.ZERO, LEAFY)
@@ -75,6 +84,7 @@ static func paint_scenery(c: CanvasItem, game, m: int) -> void:
 
 ## One platform. left is how many ticks until it breaks.
 static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: float, left: int) -> void:
+	# Each arena draws its platforms its own way.
 	match m:
 		0: c.draw_texture(game.art[r.tex], Vector2(x, y))
 		1:
@@ -98,6 +108,7 @@ static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: 
 				c.draw_circle(Vector2(side, y + 14), 9, Color("3f6a2a"))
 				c.draw_circle(Vector2(side + 7, y + 18), 7, Color("5c8a34"))
 
+# Draws the pit: the liquid, its moving edge, streaks and bubbles.
 static func paint_pit(c: CanvasItem, game, m: int, surface: float) -> void:
 	var t: int = game.ticks
 	var col: Array = PIT[m]

@@ -2,6 +2,7 @@ extends RefCounted
 ## The tutorial: one move at a time against a practice dino that never fights back.
 ## game is main.gd. Nothing here can be lost.
 
+# A time so far away it never arrives, used to switch timers off.
 const FOREVER := 1000000000
 
 ## keys: what to say with a keyboard. touch: what to say on a phone.
@@ -22,6 +23,7 @@ const ME := 265.0
 const THEM := 370.0
 const SKIP := Rect2(538, 82, 82, 28)
 
+# Which lesson you are on and your progress in it.
 var game
 var active := false
 var at := 0            # which step
@@ -31,9 +33,11 @@ var walked := [0.0, 0.0]
 var old_picks := [0, 1]
 var last := {}
 
+# Keeps a link to the main game.
 func _init(g) -> void:
 	game = g
 
+# Starts the tutorial, remembering your dino picks to restore later.
 func begin() -> void:
 	active = true
 	old_picks = game.picks.duplicate()
@@ -45,6 +49,7 @@ func begin() -> void:
 	at = 0
 	game.start_match()
 
+# Ends the tutorial.
 func leave() -> void:
 	if not active: return
 	active = false
@@ -61,9 +66,11 @@ func apply() -> void:
 	game.bones.clear()
 	_step_setup()
 
+# The current lesson.
 func step() -> Dictionary:
 	return STEPS[at]
 
+# Puts a dino back on solid ground.
 func _place(f, x: float) -> void:
 	f.position = Vector2(x, game.floor_at(x))
 	f.vel = Vector2.ZERO
@@ -76,6 +83,7 @@ func _fresh_bone() -> void:
 	game.bones.clear()
 	game.drop_bone(Vector2(310, 180), Vector2.ZERO, -1)
 
+# Arranges both dinos (and a bone) to suit the lesson.
 func _step_setup() -> void:
 	count = 0
 	wait = 0
@@ -88,6 +96,7 @@ func _step_setup() -> void:
 	me.face = 1
 	them.bones = 3
 	them.crack = 0.0
+	# Some lessons need a special setup.
 	match step().id:
 		"grab":
 			_fresh_bone()
@@ -106,12 +115,14 @@ func _step_setup() -> void:
 			me.sink = 0.75
 	_remember()
 
+# Notes how things were last tick, so changes can be spotted.
 func _remember() -> void:
 	var me = game.fighters[0]
 	last = {x = me.position.x, ground = me.on_ground, state = me.state, hit = me.hit_done, bones = me.bones, stuck = me.stuck()}
 
 ## Called every tick, after both dinos have moved.
 func tick() -> void:
+	# Keep the player safe: they cannot drown and the practice dino stays put.
 	var me = game.fighters[0]
 	var them = game.fighters[1]
 	me.sink = minf(me.sink, 0.9)                 # you can't go under here
@@ -126,6 +137,7 @@ func tick() -> void:
 		if wait == 0: skip()
 		_remember()
 		return
+	# Has the player done this lesson's action?
 	match id:
 		"move":
 			var d: float = me.position.x - last.x
@@ -152,6 +164,7 @@ func tick() -> void:
 			if last.stuck and not me.stuck() and me.sink < 0.1: count += 1
 			elif me.on_ground and not me.stuck() and me.in_tar(): me.sink = 0.75
 	_remember()
+	# Lesson complete: cheer, then move on shortly.
 	if count >= step().n:
 		wait = 50
 		Sfx.play("grow")
@@ -169,6 +182,7 @@ func skip() -> void:
 		Sfx.play("grow")
 		game.set_mode("result")
 
+# Draws the instruction box and the Skip button.
 func paint(c: CanvasItem) -> void:
 	var q := step()
 	var box := Rect2(130, 80, 380, 48)

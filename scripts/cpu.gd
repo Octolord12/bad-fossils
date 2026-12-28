@@ -5,19 +5,30 @@ const REACT := [26, 14, 7]       # ticks between decisions: easy, normal, hard
 const NERVE := [0.32, 0.62, 0.9] # how often it takes a good opening
 const MASH_EVERY := [18, 12, 8]  # ticks between escape presses
 
+# What this computer player is doing: its skill level and the buttons it is holding or tapping.
 var level := 1
 var clock := 0
 var hold := 0
 var tap := 0
 var beat := 0
 
+# Called every tick. "hold" is for buttons kept down, "tap" for one quick press.
 func think(me: Fighter, foe: Fighter, game) -> int:
 	tap = 0
+	# Stuck in tar: press jump over and over.
 	if me.stuck():
 		# Mashing takes a rhythm, faster than the usual reaction time.
 		beat += 1
 		hold = 0
 		return Pad.JUMP if beat % MASH_EVERY[level] < 3 else 0
+	if me.dino == Tuning.PTERO and not me.on_ground and me.state == "free" and me.vel.y > 1.0:
+		# Over the pit, fly for the nearest platform: flap, then glide.
+		if game.rock_under(me.position.x) < 0:
+			var r: float = game.nearest_rock(me.position.x)
+			beat += 1
+			var steer := 0 if r < 0 else (Pad.RIGHT if r > me.position.x else Pad.LEFT)
+			return steer | (Pad.JUMP if beat % 14 < 11 else 0)
+	# Only rethink every few ticks, so it reacts like a person and not instantly.
 	clock -= 1
 	if clock <= 0:
 		clock = REACT[level] + randi() % 6
@@ -27,13 +38,16 @@ func think(me: Fighter, foe: Fighter, game) -> int:
 		return (Pad.LEFT if me.vel.x > 0 else Pad.RIGHT) | tap
 	return hold | tap
 
+# The thinking. It goes down a list of priorities and stops at the first that applies.
 func _decide(me: Fighter, foe: Fighter, game) -> void:
+	# Measure the situation: distance, reach, and whether it takes the chance this time.
 	hold = 0
 	var gap := foe.position.x - me.position.x
 	var dist := absf(gap)
 	var reach := 40.0 * me.px() + 14.0 * foe.px()
 	var toward := Pad.RIGHT if gap > 0 else Pad.LEFT
 	var good: bool = randf() < NERVE[level]
+	# In the air: drift toward the foe and dive if it is below.
 	if not me.on_ground:
 		hold = toward
 		if good and dist < 60 and me.position.y < foe.position.y - 40: tap = Pad.LIGHT
@@ -99,6 +113,7 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 		elif good and dist < reach + (45 if me.dino == 2 else (20 if me.dino == 3 else 110)) and randf() < 0.3: tap = Pad.POUNCE
 		elif good and randf() < 0.07: tap = Pad.JUMP
 
+# Looks one step ahead to see if the ground changes.
 ## True when a rock edge or a gap is just ahead.
 func _blocked(me: Fighter, dir: int, game) -> bool:
 	var ahead := me.position.x + (30.0 if dir == Pad.RIGHT else -30.0)

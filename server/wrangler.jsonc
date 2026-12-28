@@ -1,3 +1,4 @@
+// Settings for putting the online relay (worker.js) on Cloudflare.
 {
   "name": "bad-dinos-relay",
   "main": "worker.js",

@@ -2,17 +2,20 @@ class_name TouchPad
 extends Node2D
 ## On-screen buttons for phones and tablets. Shows up after the first touch.
 
+# Each on-screen button: what it does, where it is, how big, and its label.
 const LAYOUT := [
 	[Pad.LEFT, Vector2(48, 300), 30, "<"], [Pad.RIGHT, Vector2(122, 300), 30, ">"], [Pad.DODGE, Vector2(85, 242), 23, "Dodge"],
 	[Pad.JUMP, Vector2(592, 236), 25, "Jump"], [Pad.LIGHT, Vector2(528, 252), 27, "Bite"],
 	[Pad.HEAVY, Vector2(592, 304), 29, "Heavy"], [Pad.POUNCE, Vector2(526, 318), 25, "Leap"], [Pad.ROAR, Vector2(466, 314), 22, "Roar"],
 	[Pad.THROW, Vector2(464, 260), 22, "Throw"],
 ]
+# Fingers touching the screen, the buttons they add up to, and whether touch has been used.
 var fingers := {}
 var bits := 0
 var seen := false
 var font: Font
 
+# Tracks fingers as they touch, slide and lift.
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
 		seen = true
@@ -23,6 +26,7 @@ func _input(e: InputEvent) -> void:
 		fingers[e.index] = e.position
 		_update()
 
+# Each finger presses the nearest button, with a little room for near misses.
 func _update() -> void:
 	bits = 0
 	for p in fingers.values():
@@ -36,6 +40,7 @@ func _update() -> void:
 		bits |= best
 	queue_redraw()
 
+# Draws the round buttons, brighter while pressed.
 func _draw() -> void:
 	for b in LAYOUT:
 		var on: bool = bits & b[0] != 0

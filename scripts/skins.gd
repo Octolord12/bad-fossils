@@ -11,26 +11,32 @@ const RAMPS := {
 	2: [Color("5a3506"), Color("e0a21c"), Color("fff0a0")],
 }
 
+# Which color is chosen for each dino, and repainted sprite sheets kept for reuse.
 var game
 var chosen := [0, 0, 0, 0]
 var cache := {}
 
+# Runs when the game opens: load the chosen colors.
 func _init(g) -> void:
 	game = g
 	var f := ConfigFile.new()
 	if f.load(SAVE) != OK: return
 	for i in 4: chosen[i] = clampi(int(f.get_value("skins", "dino%d" % i, 0)), 0, NAMES.size() - 1)
 
+# Has this color been earned for this dino?
 func open(d: int, skin: int) -> bool:
+	if d >= chosen.size(): return false     # no story, so no stamp colors yet
 	return game.story.stamp_count(d) >= NEED[skin]
 
 ## The color this dino wears. Falls back to classic if the stamps are gone.
 func current(d: int) -> int:
-	return chosen[d] if open(d, chosen[d]) else 0
+	return chosen[d] if d < chosen.size() and open(d, chosen[d]) else 0
 
+# Is any new color earned?
 func any_open(d: int) -> bool:
 	return open(d, 1)
 
+# Switches to the next earned color and saves the choice.
 func cycle(d: int) -> void:
 	if not any_open(d): return
 	var at := current(d)
@@ -54,6 +60,7 @@ func sheet(d: int) -> Texture2D:
 
 ## Repaints the colored hide and leaves outlines, teeth, horns and spikes alone.
 func _paint(base: Texture2D, skin: int) -> Texture2D:
+	# Get the picture's pixels as raw numbers: red, green, blue, see-through, over and over.
 	var img := base.get_image()
 	if img.is_compressed(): img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
@@ -61,6 +68,7 @@ func _paint(base: Texture2D, skin: int) -> Texture2D:
 	var lo := 1.0
 	var hi := 0.0
 	var hide := PackedInt32Array()
+	# First pass: find the colored hide pixels and how dark and light they get.
 	for i in range(0, data.size(), 4):
 		if data[i + 3] == 0: continue
 		var top: int = maxi(data[i], maxi(data[i + 1], data[i + 2]))
@@ -70,6 +78,7 @@ func _paint(base: Texture2D, skin: int) -> Texture2D:
 		lo = minf(lo, l)
 		hi = maxf(hi, l)
 		hide.append(i)
+	# Second pass: swap each of those for the matching shade of the new color.
 	var ramp: Array = RAMPS[skin]
 	for i in hide:
 		var l := (data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11) / 255.0
@@ -86,10 +95,11 @@ var buttons := {}      # dino -> where its color button was painted this frame
 
 ## Sits at the top of a dino's card. Before anything is unlocked it shows the progress.
 func paint_button(c: CanvasItem, d: int, card: Rect2) -> void:
+	if d >= chosen.size(): return
 	var r := Rect2(card.position.x + 12, card.position.y + 6, card.size.x - 24, 20)
 	var x := r.get_center().x
 	if not any_open(d):
-		game._text(c, "New color %d/%d stamps" % [game.story.stamp_count(d), NEED[1]], Vector2(x, r.position.y + 14), 8, Color("8d7a9e"), 1, game.font)
+		game._text(c, "Stamps %d/%d" % [game.story.stamp_count(d), NEED[1]], Vector2(x, r.position.y + 14), 8, Color("8d7a9e"), 1, game.font)
 		return
 	buttons[d] = r
 	c.draw_rect(r, Color("3a2a52"))

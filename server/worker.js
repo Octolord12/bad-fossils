@@ -1,6 +1,7 @@
 // The online relay. Each room code is one Durable Object that passes messages between two players.
 import { DurableObject } from "cloudflare:workers";
 
+// Sends each request for /room/1234 to the object looking after that room.
 export default {
   fetch(request, env) {
     const room = new URL(request.url).pathname.match(/^\/room\/(\d{4})$/);
@@ -11,14 +12,17 @@ export default {
 };
 
 export class Room extends DurableObject {
+  // Everyone currently connected to this room.
   players() {
     return this.ctx.getWebSockets().filter((ws) => ws.readyState === 1);
   }
 
+  // A player is arriving, to create or to join.
   fetch(request) {
     const create = new URL(request.url).searchParams.has("create");
     const there = this.players().length;
     const [client, server] = Object.values(new WebSocketPair());
+    // Turn them away if the code is taken, the room is missing, or it is full.
     const refuse = create ? (there > 0 && "taken") : (there === 0 ? "nobody" : there > 1 && "full");
     if (refuse) {
       server.accept();
@@ -35,11 +39,13 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  // Pass each message on to the other player.
   webSocketMessage(from, message) {
     if (typeof message !== "string" || message.length > 2000) return from.close(1009, "too big");
     for (const ws of this.players()) if (ws !== from) ws.send(message);
   }
 
+  // Closing or losing the connection counts as leaving.
   webSocketClose(from) {
     this.leave(from);
   }

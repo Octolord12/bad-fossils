@@ -2,12 +2,14 @@ extends RefCounted
 ## Story mode: saved progress, mission rules and the story screens.
 ## game is main.gd. The fights themselves are the normal ones with a few rules changed.
 
+# The story text, the save file, the names of the story screens and how long the story is.
 const Data := preload("res://scripts/story_data.gd")
 const SAVE := "user://story.cfg"
 const SCREENS := ["story_pick", "story_list", "talk", "museum"]
 const COUNT := 40
 const PER_ACT := 8
 
+# Your progress, the conversation on screen, and counts used to judge the current mission.
 var game
 var active := false           # the fight on screen is a story mission
 var dino := 0
@@ -30,10 +32,12 @@ var grabbed := 0
 var deepest := 0.0
 var tally := [0, 0]            # rounds won by you and by the rival
 
+# Runs when the game opens: load saved progress.
 func _init(g) -> void:
 	game = g
 	load_game()
 
+# Reads how far each of the four story dinos has got.
 func load_game() -> void:
 	var f := ConfigFile.new()
 	if f.load(SAVE) != OK: return
@@ -41,6 +45,7 @@ func load_game() -> void:
 		done[i] = clampi(int(f.get_value("story", "done%d" % i, 0)), 0, COUNT)
 		stamps[i] = int(f.get_value("story", "stamps%d" % i, 0))
 
+# Writes progress to disk.
 func save_game() -> void:
 	var f := ConfigFile.new()
 	for i in 4:
@@ -48,19 +53,23 @@ func save_game() -> void:
 		f.set_value("story", "stamps%d" % i, stamps[i])
 	f.save(SAVE)
 
+# The details of the current mission.
 func mission() -> Dictionary:
 	return Data.MISSIONS[m]
 
+# Which species you face. "rival" in the mission counts only the three that are not you.
 func rival() -> int:
 	var others := [0, 1, 2, 3].filter(func(d): return d != dino)
 	return others[int(mission().rival)]
 
+# Counts the stamps. Each stamp is stored as one on/off bit in a single number.
 func stamp_count(d: int) -> int:
 	var n := 0
 	for i in COUNT:
 		if stamps[d] & (1 << i): n += 1
 	return n
 
+# How many rounds must be won in this mission.
 func rounds() -> int:
 	return int(mission().get("rounds", 1))
 
@@ -68,6 +77,7 @@ func rounds() -> int:
 func series_on() -> bool:
 	return maxi(tally[0], tally[1]) < rounds() and tally != [0, 0]
 
+# The mission goal written as a sentence.
 func goal_text(at: int) -> String:
 	var q: Dictionary = Data.MISSIONS[at]
 	match q.goal:
@@ -81,6 +91,7 @@ func goal_text(at: int) -> String:
 		"sink": return "Get %d bones, then sink into the tar" % q.n
 	return "Win two rounds" if int(q.get("rounds", 1)) > 1 else "Win the fight"
 
+# The bonus stamp challenge written as a sentence.
 func stamp_text(at: int) -> String:
 	var s: Array = Data.MISSIONS[at].stamp
 	match s[0]:
@@ -88,6 +99,7 @@ func stamp_text(at: int) -> String:
 		"dry": return "never sink past halfway"
 	return "finish with %d or more bones" % s[1]
 
+# The live progress counter for the goal.
 ## Shown under the clock during a mission.
 func progress() -> String:
 	var q := mission()
@@ -104,9 +116,11 @@ func progress() -> String:
 
 # ---------------------------------------------------------------- mission rules
 
+# Some missions drop bones faster.
 func bone_gap() -> int:
 	return int({"collect": 140, "sink": 160, "grow": 220}.get(mission().goal, 480))
 
+# Bend the normal rules to fit this mission.
 ## Called by the game at the start of the round, after the normal setup.
 func apply() -> void:
 	var q := mission()
@@ -133,9 +147,11 @@ func apply() -> void:
 	if m < 2:
 		game.event_at = 100000      # learn the basics first
 
+# Counts golden bones you grabbed.
 func golden_taken(who) -> void:
 	if who.id == 0: gold += 1
 
+# The referee: has the goal been met, or has the mission been failed?
 ## Called every tick of a mission. Returns true when it is over.
 func judge() -> bool:
 	var q := mission()
@@ -150,6 +166,7 @@ func judge() -> bool:
 		"gold": goal_met = gold >= q.n
 		"throws": goal_met = hits >= q.n
 		"collect": goal_met = grabbed >= q.n
+	# The very last mission is different: the aim is to sink with enough bones.
 	if q.goal == "sink":
 		if out:
 			var ok: bool = me.lost_by == "tar" and me.bones >= q.n
@@ -161,12 +178,14 @@ func judge() -> bool:
 	if goal_met: return finish(true, goal_text(m) + ": done")
 	if them.state == "dead": return finish(true, "Your rival is out")
 	if not time_up: return false
+	# Out of time: some goals are won by lasting that long.
 	match q.goal:
 		"survive": return finish(true, "Still standing")
 		"keep": return finish(me.bones >= q.n, "You finished with %d bones" % me.bones)
 		"duel", "boss": return finish(me.bones > them.bones, "%d bones to %d" % [me.bones, them.bones])
 	return finish(false, "Out of time")
 
+# Ends a mission: record the result, award stamps, save progress.
 func finish(ok: bool, why: String) -> bool:
 	won = ok
 	game.reason = why
@@ -180,6 +199,7 @@ func finish(ok: bool, why: String) -> bool:
 		Sfx.play("grow" if ok else "splat", 1.0 if ok else 0.7)
 		game.set_mode("result")
 		return true
+	# Only a win can earn a stamp or move you forward.
 	if ok:
 		var s: Array = mission().stamp
 		match s[0]:
@@ -207,6 +227,7 @@ func finish(ok: bool, why: String) -> bool:
 
 # ---------------------------------------------------------------- moving between screens
 
+# Clears the arena before showing a story screen.
 func _screen(name: String) -> void:
 	active = false
 	for f in game.fighters: f.queue_free()
@@ -221,16 +242,19 @@ func _screen(name: String) -> void:
 	game.set_mode(name)
 	game.menu_rects.clear()
 
+# Shows an arena behind a menu.
 func _arena(i: int) -> void:
 	game.map = i
 	game.rng.randomize()
 	game._build_rocks()
 
+# The "whose story?" screen.
 func open_pick() -> void:
 	_screen("story_pick")
 	_arena(0)
 	game.pick = dino
 
+# The mission list for one dino.
 func open_list(d: int) -> void:
 	dino = d
 	_screen("story_list")
@@ -239,12 +263,14 @@ func open_list(d: int) -> void:
 	_arena(int(Data.MISSIONS[m].map))
 	game.pick = m % PER_ACT
 
+# The museum of finished stories.
 func open_museum() -> void:
 	_screen("museum")
 	_arena(0)
 	shown = dino
 	game.pick = dino
 
+# Builds the list of talk cards, then shows them.
 ## The talk before a mission.
 func begin(at: int) -> void:
 	if at != m: losses = 0
@@ -262,6 +288,7 @@ func begin(at: int) -> void:
 	line = 0
 	after = "fight"
 
+# Starts the mission's fight.
 func fight() -> void:
 	active = true
 	tally = [0, 0]
@@ -271,6 +298,7 @@ func fight() -> void:
 	game.rung = -1
 	game.start_match()
 
+# Next talk card. The short wait stops one press skipping two cards.
 func advance() -> void:
 	if game.clock < 12: return
 	line += 1
@@ -281,12 +309,14 @@ func advance() -> void:
 	if after == "fight": fight()
 	else: open_museum()
 
+# Jump straight to the goal card.
 func skip() -> void:
 	if after == "fight":
 		line = lines.size()
 		game.clock = 0
 	else: open_museum()
 
+# The closing cards after mission 40.
 func ending() -> void:
 	_screen("talk")
 	_arena(0)
@@ -298,6 +328,7 @@ func ending() -> void:
 	line = 0
 	after = "museum"
 
+# The back button on each story screen.
 func back() -> void:
 	match game.mode:
 		"story_pick": game._to_menu()
@@ -305,6 +336,7 @@ func back() -> void:
 		"talk": open_list(dino)
 		"museum": open_pick()
 
+# What each button does on each story screen.
 func choose(i: int) -> void:
 	match game.mode:
 		"story_pick":
@@ -330,17 +362,20 @@ func choose(i: int) -> void:
 				shown = i
 			else: back()
 
+# Flips between the five acts on the mission list.
 func _turn(by: int) -> void:
 	act = posmod(act + by, 5)
 	_arena(int(Data.MISSIONS[act * PER_ACT].map))
 
 ## Buttons on the result card.
 func result_items() -> Array:
+	# Which buttons the result card offers.
 	if series_on(): return ["Next round", "Missions"]
 	if won: return ["The end" if m == COUNT - 1 else "Continue", "Missions"]
 	if losses >= 3 and not snack: return ["Retry", "Snack +2", "Missions"]
 	return ["Retry", "Missions"]
 
+# What those buttons do.
 func result_choose(i: int) -> void:
 	var item: String = result_items()[i]
 	match item:
@@ -357,11 +392,13 @@ func result_choose(i: int) -> void:
 
 # ---------------------------------------------------------------- painting
 
+# Draws text that wraps onto several lines.
 func _wrap(c: CanvasItem, s: String, p: Vector2, width: float, fs: int, col: Color, align := 0, f: Font = null) -> void:
 	if f == null: f = game.font
 	c.draw_multiline_string_outline(f, p, s, align, width, fs, -1, 4, game.DARK)
 	c.draw_multiline_string(f, p, s, align, width, fs, -1, col)
 
+# Draws whichever story screen is open.
 func paint(c: CanvasItem) -> void:
 	game.menu_rects.clear()
 	match game.mode:
@@ -370,11 +407,13 @@ func paint(c: CanvasItem) -> void:
 		"talk": _paint_talk(c)
 		"museum": _paint_museum(c)
 
+# Draws one clickable card background.
 func _card(c: CanvasItem, r: Rect2, on: bool) -> void:
 	game.menu_rects.append(r)
 	c.draw_rect(r.grow(3), game.HOT if on else Color("3a2a52"))
 	c.draw_rect(r, Color("2a1c40"))
 
+# Draws the four story choices.
 func _paint_pick(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.82))
 	game._text(c, "Whose story?", Vector2(320, 40), 32, game.CREAM, 1)
@@ -394,6 +433,7 @@ func _paint_pick(c: CanvasItem) -> void:
 	game._button(c, Rect2(478, 318, 142, 28), "Museum", game.pick == 4)
 	game._button(c, Rect2(20, 318, 120, 28), "Back", game.pick == 5)
 
+# Draws the eight missions of one act.
 func _paint_list(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.82))
 	game._text(c, Data.ACTS[act].title, Vector2(320, 34), 32, game.CREAM, 1)
@@ -417,6 +457,7 @@ func _paint_list(c: CanvasItem) -> void:
 	game._button(c, Rect2(478, 318, 142, 28), "Museum", game.pick == 10)
 	game._button(c, Rect2(20, 318, 120, 28), "Back", game.pick == 11)
 
+# Draws the two dinos talking and the text box.
 func _paint_talk(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.45))
 	var goal_card := line >= lines.size()
@@ -446,6 +487,7 @@ func _paint_talk(c: CanvasItem) -> void:
 	game._button(c, Rect2(460, 318, 150, 28), "Fight!" if goal_card else "Next", game.pick == 0)
 	game._button(c, Rect2(30, 318, 120, 28), "Skip", game.pick == 1)
 
+# Draws the museum: a shadow for unfinished stories, the full dino for finished ones.
 func _paint_museum(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.9))
 	game._text(c, "The Museum", Vector2(320, 40), 32, game.CREAM, 1)

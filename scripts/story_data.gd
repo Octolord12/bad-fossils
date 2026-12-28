@@ -2,6 +2,7 @@ class_name StoryData
 ## Every word and every mission of the story. Change the writing here.
 ## Dino numbers match Tuning.DINOS: 0 raptor, 1 triceratops, 2 T. rex, 3 ankylosaurus.
 
+# The four story characters' names, in species order.
 const NAMES := ["Nib", "Marge", "Duke", "Walt"]
 
 ## Shown when you pick whose story to play.
@@ -29,6 +30,8 @@ const ARC := [
 	["Nib stopped checking the list, and checked who was still standing.", "Marge shoved the old champion off the mountain, and then asked if he was all right.", "Duke let a small one hide under him from the ash. He will deny it.", "Walt has been hit by many things this week. He still says \"after you\"."],
 ]
 
+# Each mission is one entry: act, name, arena (map), rival, computer skill (cpu), goal and its
+# number (n), time limit in seconds, bonus stamp, and the talk before the fight.
 ## rival: which of the other three dinos (0, 1 or 2). goal: see Story.check().
 ## stamp: the bonus. say: the rival's line by their dino number. back: your answer by your dino number.
 const MISSIONS := [
