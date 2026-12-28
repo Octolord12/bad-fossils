@@ -45,6 +45,8 @@ var world: Node2D
 const StoryMode := preload("res://scripts/story.gd")
 const Tutorial := preload("res://scripts/tutorial.gd")
 var tutorial: Tutorial
+const Skins := preload("res://scripts/skins.gd")
+var skins: Skins
 var story: StoryMode
 var limit := 3600             # ticks until the asteroid lands
 var touch: TouchPad
@@ -81,6 +83,7 @@ func _ready() -> void:
 	rng.randomize()
 	story = StoryMode.new(self)
 	tutorial = Tutorial.new(self)
+	skins = Skins.new(self)
 	net = Net.new()
 	add_child(net)
 	net.started.connect(_room_ready)
@@ -153,6 +156,7 @@ func start_round() -> void:
 		if i == 1 and rung >= 0: f.dino = RUNGS[rung][0]
 		f.giant = boss
 		f.setup(self, i, 105.0 if i == 0 else 535.0)
+		if i == 0 and not (online or demo or tutorial.active): f.tex = skins.sheet(f.dino)
 		if boss:
 			f.bones = BOSS_BONES
 			f.size = 1
@@ -607,6 +611,7 @@ func _text(c: CanvasItem, s: String, p: Vector2, fs: int, col := CREAM, align :=
 	c.draw_string(f, p, s, 0, -1, fs, col)
 
 func _paint_hud(c: CanvasItem) -> void:
+	skins.buttons.clear()
 	if mode in StoryMode.SCREENS:
 		story.paint(c)
 		return
@@ -674,7 +679,7 @@ func _paint_hud(c: CanvasItem) -> void:
 				_text(c, ("Round won" if story.won else "Round lost") if story.series_on() else ("Mission complete" if story.won else "Not this time"), Vector2(320, 130), 32, TEAM[0] if story.won else HOT, 1)
 				_text(c, reason, Vector2(320, 156), 16 if reason.length() < 44 else 8, CREAM, 1, bold if reason.length() < 44 else font)
 				if story.series_on(): _text(c, "Rounds %d - %d" % [story.tally[0], story.tally[1]], Vector2(320, 180), 8, HOT, 1, font)
-				elif story.won: _text(c, "Stamp earned!" if story.stamped else "No stamp: " + story.stamp_text(story.m), Vector2(320, 180), 8, HOT, 1, font)
+				elif story.won: _text(c, ("New color unlocked!" if story.unlocked else "Stamp earned!") if story.stamped else "No stamp: " + story.stamp_text(story.m), Vector2(320, 180), 8, HOT, 1, font)
 				_buttons(c, story.result_items(), 214, true)
 				return
 			var who := "Nobody" if winner < 0 else (("Player 1" if not demo else "Green") if winner == 0 else ("Computer" if vs_cpu else "Player 2"))
@@ -775,7 +780,9 @@ func _paint_select(c: CanvasItem) -> void:
 		c.draw_rect(r.grow(3), HOT if on else Color("3a2a52"))
 		c.draw_rect(r, Color("2a1c40"))
 		var fr: int = 2 + int(ticks / 6) % 6 if on else int(ticks / 24) % 2
-		_dino(c, art[Tuning.DINOS[i].art + str(sel + 1)], fr, Vector2(cx, 172), 1.25 if i == 3 else 1.5, 1)
+		var mine: bool = sel == 0 and not online     # earned colors are for your own dino
+		_dino(c, skins.sheet(i) if mine else art[Tuning.DINOS[i].art + str(sel + 1)], fr, Vector2(cx, 172), 1.25 if i == 3 else 1.5, 1)
+		if mine: skins.paint_button(c, i, r)
 		_text(c, Tuning.DINOS[i].name, Vector2(cx, 204), 16, HOT if on else CREAM, 1)
 		for k in 2: _text(c, ABOUT[i][k], Vector2(cx, 228 + k * 18), 8, CREAM, 1, font)
 		if sel == 1 and picks[0] == i and not online:
@@ -852,6 +859,7 @@ func _input(e: InputEvent) -> void:
 			tutorial.skip()
 			return
 		if not _in_menu(): return
+		if skins.tap(e.position): return
 		for i in menu_rects.size():
 			if menu_rects[i].grow(3).has_point(e.position):
 				pick = i
@@ -880,6 +888,7 @@ func _input(e: InputEvent) -> void:
 		elif code == KEY_M: Sfx.set_muted(not Sfx.muted)
 		elif mode == "fight" and tutorial.active and code in [KEY_ENTER, KEY_KP_ENTER]: tutorial.skip()
 		elif not _in_menu(): return
+		elif (code == KEY_C or joy == JOY_BUTTON_Y) and skins.buttons.has(pick): skins.cycle(pick)
 		elif code in [KEY_UP, KEY_LEFT, KEY_W, KEY_A] or joy in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_LEFT]: _nudge(-1)
 		elif code in [KEY_DOWN, KEY_RIGHT, KEY_S, KEY_D] or joy in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_RIGHT]: _nudge(1)
 		elif code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER] or joy == JOY_BUTTON_A or (mode in ["select", "talk"] and code in [KEY_F, KEY_J]): _choose()

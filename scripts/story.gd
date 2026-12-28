@@ -20,6 +20,7 @@ var line := 0
 var after := "fight"          # where the talk goes next
 var won := false
 var stamped := false
+var unlocked := false         # that stamp opened a new color
 var losses := 0
 var snack := false            # extra bones after losing a few times
 var shown := 0                # museum exhibit being read
@@ -171,6 +172,7 @@ func finish(ok: bool, why: String) -> bool:
 	game.reason = why
 	game.winner = 0 if ok else 1
 	stamped = false
+	unlocked = false
 	tally[0 if ok else 1] += 1
 	game.wins[0 if ok else 1] += 1
 	if series_on():
@@ -184,7 +186,10 @@ func finish(ok: bool, why: String) -> bool:
 			"bones": stamped = game.fighters[0].bones >= s[1]
 			"fast": stamped = game.fight_ticks <= s[1] * 60
 			"dry": stamped = deepest <= 0.5
+		var before := stamp_count(dino)
 		if stamped: stamps[dino] |= 1 << m
+		var now := stamp_count(dino)
+		unlocked = now > before and now in game.skins.NEED
 		done[dino] = maxi(done[dino], m + 1)
 		losses = 0
 		snack = false
@@ -379,7 +384,8 @@ func _paint_pick(c: CanvasItem) -> void:
 		_card(c, r, on)
 		var cx := r.get_center().x
 		var fr: int = 2 + int(game.ticks / 6) % 6 if on else int(game.ticks / 24) % 2
-		game._dino(c, game.art[Tuning.DINOS[i].art + "1"], fr, Vector2(cx, 140), 1.25 if i == 3 else 1.5, 1)
+		game._dino(c, game.skins.sheet(i), fr, Vector2(cx, 140), 1.25 if i == 3 else 1.5, 1)
+		game.skins.paint_button(c, i, r)
 		game._text(c, Data.NAMES[i], Vector2(cx, 164), 16, game.HOT if on else game.CREAM, 1)
 		game._text(c, Tuning.DINOS[i].name, Vector2(cx, 178), 8, game.TEAM[0], 1, game.font)
 		_wrap(c, Data.HOOKS[i], Vector2(r.position.x + 7, 198), r.size.x - 14, 8, game.CREAM, 1)
@@ -419,7 +425,7 @@ func _paint_talk(c: CanvasItem) -> void:
 		var them := rival()
 		var boss: bool = mission().goal == "boss"
 		var bob := int(game.ticks / 24) % 2
-		game._dino(c, game.art[Tuning.DINOS[dino].art + "1"], int(game.ticks / 8) % 6 + 2 if l.who == 0 else bob, Vector2(140, 222), 1.6 if dino == 3 else 2.0, 1)
+		game._dino(c, game.skins.sheet(dino), int(game.ticks / 8) % 6 + 2 if l.who == 0 else bob, Vector2(140, 222), 1.6 if dino == 3 else 2.0, 1)
 		var big := (1.3 if boss else 1.0) * (1.6 if them == 3 else 2.0)
 		game._dino(c, game.art[Tuning.DINOS[them].art + "2"], int(game.ticks / 8) % 6 + 2 if l.who == 1 else bob, Vector2(500, 222), big, -1)
 	var box := Rect2(30, 236, 580, 72)
