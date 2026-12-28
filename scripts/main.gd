@@ -15,7 +15,7 @@ const HOT := Color("ffc45a")
 const TEAM := [Color("3fb08f"), Color("e6cf9e")]
 
 # What is happening right now: which screen, whose turn, the score and who won.
-var mode := "menu"            # menu help intro fight impact result paused
+var mode := "menu"            # menu play help intro fight impact result paused
 var clock := 0                # ticks in this mode
 var fight_ticks := 0
 var vs_cpu := true
@@ -605,7 +605,7 @@ func _step_words() -> void:
 
 # How close the end is, from 0 to 1. It drives the red sky and the size of the asteroid.
 func doom() -> float:
-	if mode in ["menu", "help", "select", "map", "lobby", "daily"] or (mode == "paused" and fighters.is_empty()): return 0.42
+	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily"] or (mode == "paused" and fighters.is_empty()): return 0.42
 	if mode in StoryMode.SCREENS: return 0.15 + story.m / 60.0
 	if story.active:     # the sky gets worse as the story goes on
 		if story.mission().goal != "sink": return clampf(story.m / 50.0 + 0.2 * fight_ticks / limit, 0, 1)
@@ -622,7 +622,7 @@ func _paint_back(c: CanvasItem) -> void:
 	if mode == "impact":
 		s = lerpf(5.2, 16.0, minf(1.0, clock / 22.0))
 		at.y += clock * 5
-	if mode in ["menu", "help", "select", "map", "lobby", "daily"] or mode in ["story_pick", "story_list", "museum"]:
+	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily"] or mode in ["story_pick", "story_list", "museum"]:
 		s = 2.2
 		at = Vector2(548, 84)
 	for i in 5:
@@ -720,7 +720,7 @@ func _paint_hud(c: CanvasItem) -> void:
 		story.paint(c)
 		return
 	# On a menu screen there is nothing else to show.
-	if mode in ["menu", "help", "select", "map", "lobby", "daily"] or fighters.is_empty():
+	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily"] or fighters.is_empty():
 		_paint_menu(c)
 		return
 	# Each player's name, bones, crack bar, size and round wins.
@@ -839,17 +839,20 @@ func _buttons(c: CanvasItem, items: Array, y: float, row: bool) -> void:
 		_button(c, r, items[i], i == pick)
 
 # Draws one button and remembers where it is so clicks can find it.
-func _button(c: CanvasItem, r: Rect2, label: String, on: bool) -> void:
+func _button(c: CanvasItem, r: Rect2, label: String, on: bool, fs := 16) -> void:
 	menu_rects.append(r)
 	c.draw_rect(r, HOT if on else Color("3a2a52"))
-	var w := bold.get_string_size(label, 0, -1, 16).x
-	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, 6)).round(), label, 0, -1, 16, DARK if on else CREAM)
+	var w := bold.get_string_size(label, 0, -1, fs).x
+	c.draw_string(bold, (r.get_center() + Vector2(-w / 2, fs * 0.4)).round(), label, 0, -1, fs, DARK if on else CREAM)
 
-# The choices on the main menu.
+# The choices on the main menu, or on the Play screen. The first few are big buttons
+# and the rest are the small ones along the bottom.
 func menu_items() -> Array:
-	var items := ["Tutorial", "Story mode", "Daily challenge", "Arcade ladder", "Fight the computer", "Play online", "Two players", "Computer: " + ["easy", "normal", "hard"][level], "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
-	if phone: items.erase("Two players")   # two players share one keyboard
-	return items
+	if mode == "play":
+		var fights := ["Fight the computer", "Arcade ladder", "Two players", "Play online", "Computer: " + ["easy", "normal", "hard"][level], "Back"]
+		if phone: fights.erase("Two players")   # two players share one keyboard
+		return fights
+	return ["Play", "Story mode", "Daily challenge", "Tutorial", "How to play", "Sound: off" if Sfx.muted else "Sound: on"]
 
 # Draws whichever menu screen we are on. With none of the special ones, it draws the main menu.
 func _paint_menu(c: CanvasItem) -> void:
@@ -887,7 +890,15 @@ func _paint_menu(c: CanvasItem) -> void:
 	_text(c, "Bad Dinos", Vector2(24, 72), 48)
 	_text(c, "Eat bones. Get huge. Don't sink.", Vector2(26, 96), 16, HOT, 0, font)
 	var items := menu_items()
-	for i in items.size(): _button(c, Rect2(26, 104 + i * 25, 236, 22), items[i], i == pick)
+	if mode == "play":
+		# Four ways to fight, then the difficulty setting and Back, set a little apart.
+		var fights := items.size() - 2
+		for i in fights: _button(c, Rect2(26, 112 + i * 34, 236, 28), items[i], i == pick)
+		_button(c, Rect2(26, 118 + fights * 34, 236, 22), items[fights], pick == fights, 8)
+		_button(c, Rect2(26, 318, 100, 24), items[fights + 1], pick == fights + 1, 8)
+	else:
+		for i in 3: _button(c, Rect2(26, 120 + i * 44, 236, 34), items[i], i == pick)
+		for i in 3: _button(c, Rect2(26 + i * 102, 318, 94, 24), items[3 + i], i + 3 == pick, 8)
 	_text(c, "Raptor art by Pixramen", Vector2(628, 350), 8, CREAM, 2, font)
 
 const ABOUT := [["Quick all-round", "Leap: pounce"], ["Tough but slow", "Leap: horn charge"], ["Hits hard, sinks", "Leap: stomp"], ["Slow and armored", "Leap: tail swing"], ["Flies when light", "Leap: swoop"]]
@@ -1021,7 +1032,7 @@ func _input(e: InputEvent) -> void:
 			elif online: _to_menu()
 			elif mode == "paused": mode = paused_from
 			elif mode in ["fight", "intro"]: _pause()
-			elif mode in ["help", "select", "daily"]: _back()
+			elif mode in ["play", "help", "select", "daily"]: _back()
 		elif code == KEY_M: Sfx.set_muted(not Sfx.muted)
 		elif mode == "fight" and tutorial.active and code in [KEY_ENTER, KEY_KP_ENTER]: tutorial.skip()
 		elif not _in_menu(): return
@@ -1043,11 +1054,12 @@ func _back() -> void:
 	elif mode == "select" and sel == 1:
 		sel = 0
 		pick = picks[0]
+	elif mode == "select": set_mode("play")
 	else: set_mode("menu")
 
 # Are we somewhere with buttons to move between?
 func _in_menu() -> bool:
-	return leaving or mode in ["menu", "help", "select", "map", "paused", "lobby", "daily"] or mode in StoryMode.SCREENS or (mode == "result" and clock > 30)
+	return leaving or mode in ["menu", "play", "help", "select", "map", "paused", "lobby", "daily"] or mode in StoryMode.SCREENS or (mode == "result" and clock > 30)
 
 # Moves the highlight to the next or previous button.
 func _nudge(by: int) -> void:
@@ -1097,9 +1109,11 @@ func _choose() -> void:
 		return
 	# One block per screen.
 	match mode:
-		"menu":
+		"menu", "play":
 			var item: String = menu_items()[pick]
 			match item:
+				"Play": set_mode("play")
+				"Back": set_mode("menu")
 				"Tutorial": tutorial.begin()
 				"Story mode": story.open_pick()
 				"Daily challenge": daily.open()
@@ -1189,7 +1203,7 @@ func _lobby(screen: String) -> void:
 func _lobby_back() -> void:
 	net.close()
 	notice = ""
-	if lobby == "choose": set_mode("menu")
+	if lobby == "choose": set_mode("play")
 	else: _lobby("choose")
 
 # What the online screens' buttons do.
