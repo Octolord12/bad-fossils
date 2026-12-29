@@ -28,6 +28,11 @@ func think(me: Fighter, foe: Fighter, game) -> int:
 			beat += 1
 			var steer := 0 if r < 0 else (Pad.RIGHT if r > me.position.x else Pad.LEFT)
 			return steer | (Pad.JUMP if beat % 14 < 11 else 0)
+	# A stampede: hop just before the next runner arrives. Better players miss less.
+	if game.event_on(game.STAMPEDE) and me.on_ground and not me.in_tar():
+		for k in 5:
+			var d: float = me.position.x - game.herd_x(k)
+			if d > 20.0 and d < 50.0 and randf() < NERVE[level] * 0.35: return hold | Pad.JUMP
 	# Only rethink every few ticks, so it reacts like a person and not instantly.
 	clock -= 1
 	if clock <= 0:

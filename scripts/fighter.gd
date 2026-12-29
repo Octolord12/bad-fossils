@@ -372,6 +372,10 @@ func take_hit(a: Dictionary, dir: int, p: float) -> void:
 	if friend: return
 	combo += 1
 	combo_clock = 50
+	if combo >= 2: game.say(self, "%d hits!" % combo)
+	game.hits[1 - id] += 1
+	game.best_combo[1 - id] = maxi(game.best_combo[1 - id], combo)
+	game.touched[id] = true
 	crack += a.crack * p * kind().armor
 	flash = 5
 	go("stun")
@@ -382,7 +386,7 @@ func take_hit(a: Dictionary, dir: int, p: float) -> void:
 	game.hitstop = 4 if a.crack < 60 else 8
 	game.shake = maxf(game.shake, 2.5 if a.crack < 60 else 6.0)
 	game.burst(position + Vector2(0, -14 * px() + sink * 26 * px()), dir, 5 if a.crack < 60 else 11)
-	Sfx.play("bite" if a.crack < 60 else "heavy", randf_range(0.92, 1.08))
+	Sfx.play("bite" if a.crack < 60 else "heavy", randf_range(0.92, 1.08) + 0.12 * (combo - 1))   # combos climb in pitch
 	# A full crack bar knocks bones loose.
 	if crack >= 100.0:
 		crack = 0.0
@@ -430,7 +434,7 @@ func die(how: String) -> void:
 # Moves the dino: gravity, walls, pushing the other dino and landing.
 func _move() -> void:
 	if not on_ground:
-		vel.y += Tuning.GRAVITY
+		vel.y += Tuning.GRAVITY * (0.45 if game.event_on(game.MOON) else 1.0)
 		# The Ptero glides while jump is held and cannot fly off the top of the screen.
 		if dino == Tuning.PTERO:
 			if state == "free" and held & Pad.JUMP: vel.y = minf(vel.y, Tuning.FLIGHT.fall[weight()])     # glide
@@ -461,6 +465,8 @@ func _move() -> void:
 		if vel.y >= 0 and position.y >= ground:
 			position.y = ground
 			on_ground = true
+			# A heavy landing on a platform kicks up dust.
+			if vel.y > 5.0 and not in_tar(): game.dust(position, size)
 			vel.y = 0
 			if in_tar():
 				game.splash(position.x, 12)

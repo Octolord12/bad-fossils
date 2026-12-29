@@ -54,7 +54,7 @@ func pick_day(date := "") -> void:
 	# The rival is always a different species from yours.
 	mine = r.randi() % kinds
 	rival = (mine + 1 + r.randi() % (kinds - 1)) % kinds
-	map = r.randi() % Maps.LIST.size()
+	map = r.randi() % 4   # the first four arenas, so a day's setup is the same for every version
 	twist = r.randi() % TWISTS.size()
 
 # Your best time, only if it was set today.
@@ -143,7 +143,7 @@ func finish(won: bool) -> void:
 
 # The sentence you can send to friends.
 func result_line() -> String:
-	return "Bad Dinos daily #%d: %s vs %s, %s. I won in %ds with %d bones. https://bad-fossils.vercel.app" % [day, Tuning.DINOS[mine].name, Tuning.DINOS[rival].name, TWISTS[twist].name, seconds(), game.fighters[0].bones]
+	return "Bad Dinos daily #%d: %s vs %s, %s. I won in %ds with %d bones.%s https://bad-fossils.vercel.app" % [day, Tuning.DINOS[mine].name, Tuning.DINOS[rival].name, TWISTS[twist].name, seconds(), game.fighters[0].bones, "" if game.touched[0] else " No hits taken!"]
 
 # Puts that sentence on the clipboard.
 func copy() -> void:

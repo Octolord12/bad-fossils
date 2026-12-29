@@ -2,7 +2,12 @@
 
 **[Play it in your browser](https://bad-fossils.vercel.app)**
 
-Two dinos (raptor, Triceratops or T. rex) fight over bones in a tar pit while an asteroid falls. Bones make you bigger and stronger, but big dinos sink faster. Heaviest dino when it lands wins. Play against the computer or a friend on the same keyboard.
+Five dinos (raptor, Triceratops, T. rex, Ankylosaurus and Pterodactyl) fight over bones in a tar pit while an asteroid falls. Bones make you bigger and stronger, but big dinos sink faster. Heaviest dino when it lands wins.
+
+- Fight the computer, climb the arcade ladder, survive wave after wave, play a friend on one keyboard, or play online with a room code
+- Story mode, a daily challenge and a tutorial
+- Five arenas, with random events: meteor shower, rising pit, low gravity, bone rain, stampede, gale and earthquake
+- Fifteen badges and unlockable dino colors
 
 Made with Godot 4.8. In Godot, choose Import, pick `project.godot`, then press Play.
 
@@ -11,6 +16,8 @@ Made with Godot 4.8. In Godot, choose Import, pick `project.godot`, then press P
 - `scripts/cpu.gd`: the computer opponent
 - `scripts/main.gd`: rounds, rocks, bones, meteors, menus
 - `scripts/pad.gd`, `scripts/touch.gd`: keyboard, gamepad and touch controls
+- `scripts/story.gd`, `scripts/daily.gd`, `scripts/survival.gd`, `scripts/tutorial.gd`: the other ways to play
+- `scripts/badges.gd`, `scripts/skins.gd`: badges and dino colors
 
 Credits: velociraptor sprites by Pixramen (https://pixramen.itch.io/2d-dino-character-velociraptor), recolored for player two. They are free to use in games but not to resell, so get your own copy from that page.
 The Triceratops is slower, tougher and sinks faster, and charges with its horns instead of leaping. Its sprites (`art/trike1.png`, `art/trike2.png`) were made for this game.

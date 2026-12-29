@@ -8,6 +8,9 @@ var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
 var _music: AudioStreamPlayer
 var muted := false
+var tunes := true             # is the music switched on?
+var wanted := false           # does the game want music right now?
+const SAVE := "user://sound.cfg"
 
 # Loads the sounds and makes ten players so several can overlap.
 func _ready() -> void:
@@ -22,6 +25,10 @@ func _ready() -> void:
 	_music.volume_db = -11.0
 	_music.finished.connect(func(): _music.play())
 	add_child(_music)
+	var f := ConfigFile.new()
+	if f.load(SAVE) == OK:
+		tunes = f.get_value("sound", "tunes", true)
+		set_muted(f.get_value("sound", "muted", false))
 
 # Plays a sound on the next player in line. A higher pitch sounds higher and shorter.
 func play(sound: String, pitch := 1.0) -> void:
@@ -33,12 +40,39 @@ func play(sound: String, pitch := 1.0) -> void:
 
 # Turns the background music on or off.
 func music(on: bool) -> void:
-	if on and not _music.playing:
+	wanted = on
+	if on and tunes and not _music.playing:
 		_music.play()
-	elif not on:
+	elif not on or not tunes:
 		_music.stop()
 
 # Mutes or unmutes everything.
 func set_muted(m: bool) -> void:
 	muted = m
 	AudioServer.set_bus_mute(0, m)
+	_save()
+
+## The sound button steps through: everything, then effects only, then silence.
+func cycle() -> void:
+	if muted:
+		set_muted(false)
+		tunes = true
+	elif tunes:
+		tunes = false
+	else:
+		set_muted(true)
+	music(wanted)
+	_save()
+
+# What the sound button says.
+func label() -> String:
+	if muted: return "Sound: off"
+	return "Sound: on" if tunes else "Music: off"
+
+
+# Remember the sound button for next time.
+func _save() -> void:
+	var f := ConfigFile.new()
+	f.set_value("sound", "tunes", tunes)
+	f.set_value("sound", "muted", muted)
+	f.save(SAVE)
