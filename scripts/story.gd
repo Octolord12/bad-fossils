@@ -4,6 +4,7 @@ extends RefCounted
 
 # The story text, the save file, the names of the story screens and how long the story is.
 const Data := preload("res://scripts/story_data.gd")
+const More := preload("res://scripts/story_more.gd")
 const SAVE := "user://story.cfg"
 const SCREENS := ["story_pick", "story_list", "talk", "museum"]
 const COUNT := 40
@@ -15,8 +16,8 @@ var active := false           # the fight on screen is a story mission
 var dino := 0
 var m := 0                    # mission number, 0 to 39
 var act := 0                  # act shown on the mission list
-var done := [0, 0, 0, 0]      # missions finished, per dino
-var stamps := [0, 0, 0, 0]    # one bit per mission, per dino
+var done := [0, 0, 0, 0, 0, 0]      # missions finished, per dino
+var stamps := [0, 0, 0, 0, 0, 0]    # one bit per mission, per dino
 var lines := []               # the talk on screen: {who, text}, who is -1 card, 0 you, 1 rival
 var line := 0
 var after := "fight"          # where the talk goes next
@@ -30,6 +31,9 @@ var gold := 0
 var hits := 0
 var grabbed := 0
 var deepest := 0.0
+var aloft := 0                # ticks spent in the air, and in the pit
+var wet := 0
+var moves := 0                # hits landed with your own special move
 var tally := [0, 0]            # rounds won by you and by the rival
 
 # Runs when the game opens: load saved progress.
@@ -37,28 +41,42 @@ func _init(g) -> void:
 	game = g
 	load_game()
 
-# Reads how far each of the four story dinos has got.
+# Reads how far each of the six story dinos has got.
 func load_game() -> void:
 	var f := ConfigFile.new()
 	if f.load(SAVE) != OK: return
-	for i in 4:
+	for i in done.size():
 		done[i] = clampi(int(f.get_value("story", "done%d" % i, 0)), 0, COUNT)
 		stamps[i] = int(f.get_value("story", "stamps%d" % i, 0))
 
 # Writes progress to disk.
 func save_game() -> void:
 	var f := ConfigFile.new()
-	for i in 4:
+	for i in done.size():
 		f.set_value("story", "done%d" % i, done[i])
 		f.set_value("story", "stamps%d" % i, stamps[i])
 	f.save(SAVE)
 
+# All forty missions of the dino being played. Gwen and Otto have their own.
+func missions() -> Array:
+	if dino == 4: return More.GWEN
+	return More.OTTO if dino == 5 else Data.MISSIONS
+
+# The five act titles and museum cards of the dino being played.
+func acts() -> Array:
+	return More.ACTS.get(dino, Data.ACTS)
+
+# How that dino is getting on, told after act number a.
+func arc(a: int) -> String:
+	return More.ARC[dino][a] if dino >= 4 else Data.ARC[a][dino]
+
 # The details of the current mission.
 func mission() -> Dictionary:
-	return Data.MISSIONS[m]
+	return missions()[m]
 
-# Which species you face. "rival" in the mission counts only the three that are not you.
+# Which species you face. "rival" in the older missions counts only the three that are not you.
 func rival() -> int:
+	if mission().has("who"): return int(mission().who)
 	var others := [0, 1, 2, 3].filter(func(d): return d != dino)
 	return others[int(mission().rival)]
 
@@ -79,7 +97,7 @@ func series_on() -> bool:
 
 # The mission goal written as a sentence.
 func goal_text(at: int) -> String:
-	var q: Dictionary = Data.MISSIONS[at]
+	var q: Dictionary = missions()[at]
 	match q.goal:
 		"grow": return "Reach %d bones" % q.n
 		"gold": return "Grab %d golden bones" % q.n
@@ -88,12 +106,15 @@ func goal_text(at: int) -> String:
 		"throws": return "Land %d bone throws" % q.n
 		"collect": return "Pick up %d bones" % q.n
 		"boss": return "Beat the giant"
+		"air": return "Spend %d seconds in the air" % q.n
+		"wade": return "Spend %d seconds in the %s" % [q.n, Maps.LIST[int(q.map)].pit]
+		"leap": return "Hit with %d %s" % [q.n, "waves" if dino == Tuning.SPINO else "swoops"]
 		"sink": return "Get %d bones, then sink into the tar" % q.n
 	return "Win two rounds" if int(q.get("rounds", 1)) > 1 else "Win the fight"
 
 # The bonus stamp challenge written as a sentence.
 func stamp_text(at: int) -> String:
-	var s: Array = Data.MISSIONS[at].stamp
+	var s: Array = missions()[at].stamp
 	match s[0]:
 		"fast": return "finish within %d seconds" % s[1]
 		"dry": return "never sink past halfway"
@@ -112,6 +133,9 @@ func progress() -> String:
 		"collect": return "Picked up %d/%d" % [mini(grabbed, q.n), q.n]
 		"sink": return "Bones %d/%d, then sink" % [mine, q.n] if mine < q.n else "Now walk into the tar"
 		"survive": return "Stay alive"
+		"air": return "In the air %d/%d" % [mini(int(aloft / 60.0), q.n), q.n]
+		"wade": return "In the %s %d/%d" % [game.arena().pit, mini(int(wet / 60.0), q.n), q.n]
+		"leap": return "%s %d/%d" % ["Waves" if dino == Tuning.SPINO else "Swoops", moves, q.n]
 	return goal_text(m)
 
 # ---------------------------------------------------------------- mission rules
@@ -130,6 +154,9 @@ func apply() -> void:
 	hits = 0
 	grabbed = 0
 	deepest = 0.0
+	aloft = 0
+	wet = 0
+	moves = 0
 	game.limit = int(q.time) * 60
 	game.cpus[1].level = int(q.cpu)
 	if snack:
@@ -151,6 +178,10 @@ func apply() -> void:
 func golden_taken(who) -> void:
 	if who.id == 0: gold += 1
 
+# You hit your rival with your own special move.
+func special() -> void:
+	moves += 1
+
 # The referee: has the goal been met, or has the mission been failed?
 ## Called every tick of a mission. Returns true when it is over.
 func judge() -> bool:
@@ -158,6 +189,9 @@ func judge() -> bool:
 	var me = game.fighters[0]
 	var them = game.fighters[1]
 	deepest = maxf(deepest, me.sink if me.in_tar() else 0.0)
+	if me.state != "dead":
+		if not me.on_ground: aloft += 1
+		elif me.in_tar(): wet += 1
 	var out: bool = me.state == "dead"
 	var time_up: bool = game.fight_ticks >= game.limit
 	var goal_met := false
@@ -166,6 +200,9 @@ func judge() -> bool:
 		"gold": goal_met = gold >= q.n
 		"throws": goal_met = hits >= q.n
 		"collect": goal_met = grabbed >= q.n
+		"air": goal_met = aloft >= q.n * 60
+		"wade": goal_met = wet >= q.n * 60
+		"leap": goal_met = moves >= q.n
 	# The very last mission is different: the aim is to sink with enough bones.
 	if q.goal == "sink":
 		if out:
@@ -206,14 +243,14 @@ func finish(ok: bool, why: String) -> bool:
 			"bones": stamped = game.fighters[0].bones >= s[1]
 			"fast": stamped = game.fight_ticks <= s[1] * 60
 			"dry": stamped = deepest <= 0.5
-		var before := stamp_count(dino)
+		var before: Array = [1, 2].map(func(k): return game.skins.open(dino, k))
 		if stamped: stamps[dino] |= 1 << m
-		var now := stamp_count(dino)
-		unlocked = now > before and now in game.skins.NEED
+		unlocked = before != [1, 2].map(func(k): return game.skins.open(dino, k))
 		done[dino] = maxi(done[dino], m + 1)
 		losses = 0
 		snack = false
 		save_game()
+		if done[dino] >= COUNT: game.badges.grant("end")
 	else: losses += 1
 	Sfx.music(false)
 	if mission().goal == "sink" and ok:
@@ -260,15 +297,13 @@ func open_list(d: int) -> void:
 	_screen("story_list")
 	m = mini(done[d], COUNT - 1)
 	act = int(m / float(PER_ACT))
-	_arena(int(Data.MISSIONS[m].map))
+	_arena(int(mission().map))
 	game.pick = m % PER_ACT
 
 # The museum of finished stories.
 func open_museum() -> void:
-	_screen("museum")
-	_arena(0)
-	shown = dino
-	game.pick = dino
+	game.dig.from_play = false
+	game.dig.open_hall(dino)
 
 # Builds the list of talk cards, then shows them.
 ## The talk before a mission.
@@ -280,11 +315,11 @@ func begin(at: int) -> void:
 	var q := mission()
 	lines = []
 	if m % PER_ACT == 0:
-		if m > 0: lines.append({who = -1, text = Data.ARC[int(q.act) - 1][dino]})
-		lines.append({who = -1, text = Data.ACTS[int(q.act)].title})
-		lines.append({who = -1, text = Data.ACTS[int(q.act)].card})
-	lines.append({who = 1, text = q.say[rival()]})
-	lines.append({who = 0, text = q.back[dino]})
+		if m > 0: lines.append({who = -1, text = arc(int(q.act) - 1)})
+		lines.append({who = -1, text = acts()[int(q.act)].title})
+		lines.append({who = -1, text = acts()[int(q.act)].card})
+	lines.append({who = 1, text = q.say if q.say is String else q.say[rival()]})
+	lines.append({who = 0, text = q.back if q.back is String else q.back[dino]})
 	line = 0
 	after = "fight"
 
@@ -334,14 +369,14 @@ func back() -> void:
 		"story_pick": game._to_menu()
 		"story_list": open_pick()
 		"talk": open_list(dino)
-		"museum": open_pick()
+		"museum": game.dig.leave_hall()
 
 # What each button does on each story screen.
 func choose(i: int) -> void:
 	match game.mode:
 		"story_pick":
-			if i < 4: open_list(i)
-			elif i == 4: open_museum()
+			if i < 6: open_list(i)
+			elif i == 6: open_museum()
 			else: back()
 		"story_list":
 			if i < PER_ACT:
@@ -358,14 +393,12 @@ func choose(i: int) -> void:
 			if i == 0: advance()
 			else: skip()
 		"museum":
-			if i < 4:
-				shown = i
-			else: back()
+			game.dig.choose_hall(i)
 
 # Flips between the five acts on the mission list.
 func _turn(by: int) -> void:
 	act = posmod(act + by, 5)
-	_arena(int(Data.MISSIONS[act * PER_ACT].map))
+	_arena(int(missions()[act * PER_ACT].map))
 
 ## Buttons on the result card.
 func result_items() -> Array:
@@ -395,6 +428,9 @@ func result_choose(i: int) -> void:
 # Draws text that wraps onto several lines.
 func _wrap(c: CanvasItem, s: String, p: Vector2, width: float, fs: int, col: Color, align := 0, f: Font = null) -> void:
 	if f == null: f = game.font
+	if game.holding:
+		game.held.append([f, fs, p, s, col, true, width, align])
+		return
 	c.draw_multiline_string_outline(f, p, s, align, width, fs, -1, 4, game.DARK)
 	c.draw_multiline_string(f, p, s, align, width, fs, -1, col)
 
@@ -405,7 +441,7 @@ func paint(c: CanvasItem) -> void:
 		"story_pick": _paint_pick(c)
 		"story_list": _paint_list(c)
 		"talk": _paint_talk(c)
-		"museum": _paint_museum(c)
+		"museum": game.dig.paint_hall(c)
 
 # Draws one clickable card background.
 func _card(c: CanvasItem, r: Rect2, on: bool) -> void:
@@ -413,30 +449,31 @@ func _card(c: CanvasItem, r: Rect2, on: bool) -> void:
 	c.draw_rect(r.grow(3), game.HOT if on else Color("3a2a52"))
 	c.draw_rect(r, Color("2a1c40"))
 
-# Draws the four story choices.
+# Draws the six story choices.
 func _paint_pick(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.82))
 	game._text(c, "Whose story?", Vector2(320, 40), 32, game.CREAM, 1)
-	for i in 4:
-		var r := Rect2(12 + i * 155, 54, 150, 250)
+	for i in 6:
+		_card(c, Rect2(7 + i * 105, 54, 101, 250), i == game.pick)
+	for i in 6:
+		var r: Rect2 = game.menu_rects[i]
 		var on: bool = i == game.pick
-		_card(c, r, on)
 		var cx := r.get_center().x
 		var fr: int = 2 + int(game.ticks / 6) % 6 if on else int(game.ticks / 24) % 2
-		game._dino(c, game.skins.sheet(i), fr, Vector2(cx, 140), 1.25 if i == 3 else 1.5, 1)
+		game._dino(c, game.skins.sheet(i), fr, Vector2(cx, 146), [1.15, 0.9, 0.85, 0.85, 1.15, 0.8][i], 1)
 		game.skins.paint_button(c, i, r)
-		game._text(c, Data.NAMES[i], Vector2(cx, 164), 16, game.HOT if on else game.CREAM, 1)
-		game._text(c, Tuning.DINOS[i].name, Vector2(cx, 178), 8, game.TEAM[0], 1, game.font)
-		_wrap(c, Data.HOOKS[i], Vector2(r.position.x + 7, 198), r.size.x - 14, 8, game.CREAM, 1)
+		game._text(c, Data.NAMES[i], Vector2(cx, 170), 16, game.HOT if on else game.CREAM, 1)
+		game._text(c, Tuning.DINOS[i].name, Vector2(cx, 184), 8, game.TEAM[0], 1, game.font)
+		_wrap(c, Data.HOOKS[i], Vector2(r.position.x + 5, 202), r.size.x - 10, 8, game.CREAM, 1)
 		var tag := "New" if done[i] == 0 else ("Complete" if done[i] >= COUNT else "Mission %d of %d" % [done[i] + 1, COUNT])
-		game._text(c, tag, Vector2(cx, 292), 8, game.HOT, 1, game.font)
-	game._button(c, Rect2(478, 318, 142, 28), "Museum", game.pick == 4)
-	game._button(c, Rect2(20, 318, 120, 28), "Back", game.pick == 5)
+		game._text(c, tag, Vector2(cx, 296), 8, game.HOT, 1, game.font)
+	game._button(c, Rect2(478, 318, 142, 28), "Museum", game.pick == 6)
+	game._button(c, Rect2(20, 318, 120, 28), "Back", game.pick == 7)
 
 # Draws the eight missions of one act.
 func _paint_list(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.82))
-	game._text(c, Data.ACTS[act].title, Vector2(320, 34), 32, game.CREAM, 1)
+	game._text(c, acts()[act].title, Vector2(320, 34), 32, game.CREAM, 1)
 	game._text(c, "%s the %s   %d/%d missions   %d stamps" % [Data.NAMES[dino], Tuning.DINOS[dino].name, done[dino], COUNT, stamp_count(dino)], Vector2(320, 56), 8, game.HOT, 1, game.font)
 	for i in PER_ACT:
 		var at := act * PER_ACT + i
@@ -446,7 +483,7 @@ func _paint_list(c: CanvasItem) -> void:
 		_card(c, r, on)
 		var col: Color = (game.HOT if on else game.CREAM) if open else Color("6b5f80")
 		var y := r.position.y
-		game._text(c, "%d. %s" % [at + 1, Data.MISSIONS[at].name if open else "???"], Vector2(76, y + 21), 16, col)
+		game._text(c, "%d. %s" % [at + 1, missions()[at].name if open else "???"], Vector2(76, y + 21), 16, col)
 		var mark := ""
 		if stamps[dino] & (1 << at): mark = "STAMP"
 		elif at < done[dino]: mark = "done"
@@ -473,10 +510,11 @@ func _paint_talk(c: CanvasItem) -> void:
 	c.draw_rect(box.grow(3), game.HOT)
 	c.draw_rect(box, Color("2a1c40"))
 	if goal_card:
-		game._text(c, "%d. %s" % [m + 1, mission().name], Vector2(320, 44), 32, game.CREAM, 1)
-		game._text(c, "Goal: " + goal_text(m), Vector2(320, 260), 16, game.HOT, 1)
-		game._text(c, "Bonus stamp: " + stamp_text(m), Vector2(320, 282), 8, game.CREAM, 1, game.font)
-		game._text(c, "Against " + Data.NAMES[rival()], Vector2(320, 297), 8, game.TEAM[1], 1, game.font)
+		var head := "%d. %s" % [m + 1, mission().name]
+		game._text(c, head, Vector2(320, 44), 32 if game.bold.get_string_size(head, 0, -1, 32).x < 624 else 16, game.CREAM, 1)
+		game._text(c, "Goal: " + goal_text(m), Vector2(320, 257), 16, game.HOT, 1)
+		game._line(c, "Bonus stamp: " + stamp_text(m), Vector2(320, 278), game.CREAM, 1, 570.0)
+		game._line(c, "Against " + Data.NAMES[rival()], Vector2(320, 298), game.TEAM[1])
 	else:
 		var who: int = l.who
 		if who >= 0:
@@ -486,28 +524,3 @@ func _paint_talk(c: CanvasItem) -> void:
 		_wrap(c, l.text, Vector2(44, 255 if tall else 262), 552, 16, game.CREAM, 1 if who < 0 else 0)
 	game._button(c, Rect2(460, 318, 150, 28), "Fight!" if goal_card else "Next", game.pick == 0)
 	game._button(c, Rect2(30, 318, 120, 28), "Skip", game.pick == 1)
-
-# Draws the museum: a shadow for unfinished stories, the full dino for finished ones.
-func _paint_museum(c: CanvasItem) -> void:
-	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.9))
-	game._text(c, "The Museum", Vector2(320, 40), 32, game.CREAM, 1)
-	for i in 4:
-		var r := Rect2(12 + i * 155, 54, 150, 150)
-		var on: bool = i == game.pick
-		_card(c, r, on)
-		var cx := r.get_center().x
-		var whole: bool = done[i] >= COUNT
-		var tex: Texture2D = game.art[Tuning.DINOS[i].art + "2"]
-		c.draw_rect(Rect2(r.position.x + 10, 150, 130, 10), Color("8a7a9e"))
-		c.draw_set_transform(Vector2(cx, 150), 0, Vector2.ONE)
-		var s := 1.25 if i == 3 else 1.5
-		c.draw_texture_rect_region(tex, Rect2(-62 * s, -65 * s, 128 * s, 66 * s), Rect2(0, 0, 128, 66), Color.WHITE if whole else Color(0.08, 0.05, 0.12))
-		c.draw_set_transform(Vector2.ZERO)
-		game._text(c, Data.NAMES[i], Vector2(cx, 178), 16, game.HOT if on else game.CREAM, 1)
-		game._text(c, "%d/%d  %d stamps" % [done[i], COUNT, stamp_count(i)], Vector2(cx, 196), 8, game.CREAM, 1, game.font)
-	var text: String = Data.ENDINGS[shown] if done[shown] >= COUNT else "This exhibit is empty. Finish %s's story to fill it." % Data.NAMES[shown]
-	var box := Rect2(60, 220, 520, 80)
-	c.draw_rect(box.grow(3), Color("8a7a9e"))
-	c.draw_rect(box, Color("2a1c40"))
-	_wrap(c, text, Vector2(74, 242), 492, 8 if text.length() > 150 else 16, game.CREAM, 1)
-	game._button(c, Rect2(20, 318, 120, 28), "Back", game.pick == 4)

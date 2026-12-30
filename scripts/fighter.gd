@@ -414,7 +414,7 @@ func _swing(a: Dictionary, dir: int) -> void:
 		Sfx.play("swing", 1.2 if a.crack < 90 else 0.7)
 	if t >= a.start and t < a.start + a.active and not hit_done:
 		_touch(a, a.reach, 26)
-	if t >= a.start + a.active + a.recover: go("free")
+	if t >= a.start + a.active + a.recover * float(kind().get("quick", 1.0)): go("free")
 
 ## Hits the other dino if it's inside a box reaching forward from this one.
 func _touch(a: Dictionary, reach: int, tall: int) -> bool:
@@ -435,6 +435,7 @@ func _touch(a: Dictionary, reach: int, tall: int) -> bool:
 # Being hit: add crack damage, get knocked back, freeze and shake the screen.
 func take_hit(a: Dictionary, dir: int, p: float) -> void:
 	if friend: return
+	if game.story.active and id == 1 and a in [Tuning.WAVE, Tuning.POUNCE]: game.story.special()
 	combo += 1
 	combo_clock = 50
 	if combo >= 2: game.say(self, "%d hits!" % combo)
@@ -545,7 +546,7 @@ func _move() -> void:
 			if state == "pounce":
 				var clean := hit_done
 				go("land")
-				stun_for = Tuning.POUNCE.hit if clean else Tuning.POUNCE.miss
+				stun_for = int((Tuning.POUNCE.hit if clean else Tuning.POUNCE.miss) * float(kind().get("quick", 1.0)))
 			elif state == "dive":
 				go("land")
 				stun_for = Tuning.DIVE.land

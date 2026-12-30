@@ -1,9 +1,10 @@
 class_name StoryData
 ## Every word and every mission of the story. Change the writing here.
-## Dino numbers match Tuning.DINOS: 0 raptor, 1 triceratops, 2 T. rex, 3 ankylosaurus.
+## Dino numbers match Tuning.DINOS: 0 raptor, 1 triceratops, 2 T. rex, 3 ankylosaurus,
+## 4 pterodactyl, 5 spinosaurus. The last two have their own missions in story_more.gd.
 
-# The four story characters' names, in species order.
-const NAMES := ["Nib", "Marge", "Duke", "Walt"]
+# The six story characters' names, in species order.
+const NAMES := ["Nib", "Marge", "Duke", "Walt", "Gwen", "Otto"]
 
 ## Shown when you pick whose story to play.
 const HOOKS := [
@@ -11,6 +12,8 @@ const HOOKS := [
 	"Three horns. Refuses to be posed next to a T. rex one more time.",
 	"The star attraction, obviously. Please do not mention the arms.",
 	"Has a shell, a club, and a wish that someone noticed he was nice.",
+	"Flies. Not technically a dinosaur, as she keeps being told.",
+	"Lives in a river. No two drawings of him agree.",
 ]
 
 ## What each dino says when a mission starts, one line per act opening and more.
@@ -168,4 +171,6 @@ const ENDINGS := [
 	"Specimen: a Triceratops, shown alone, mid-charge, well away from any T. rex. Visitors say she looks pleased.",
 	"Specimen: the largest hall's centrepiece. The arms are tiny. Children love them more than anything else. It is Duke.",
 	"Specimen: an Ankylosaurus, found lying close beside a friend. Scholars think he may simply have been kind.",
+	"Specimen: a pterosaur. Not a dinosaur. The sign says so twice. She hangs from the ceiling above all of them, and everyone looks up first.",
+	"Specimen: Spinosaurus. Rebuilt six times so far: two legs, four legs, wet, dry. Otto would like it known that they were all close.",
 ]

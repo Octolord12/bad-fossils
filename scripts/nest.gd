@@ -171,7 +171,7 @@ func paint(c: CanvasItem) -> void:
 		game._dino(c, b.tex, fr, b.p.round(), SCALE, b.face)
 	if egg.is_empty(): return
 	var tilt := sin(egg.wobble * 1.3) * 0.25 if egg.wobble > 0 else (sin(game.ticks * 0.5) * 0.08 if game.ticks % 90 < 24 else 0.0)
-	c.draw_circle(egg.p + Vector2(0, -13), 22, Color(1, 0.95, 0.75, 0.16))
+	Maps.dot(c, egg.p + Vector2(0, -13), 22, Color(1, 0.95, 0.75, 0.16))
 	c.draw_set_transform(egg.p.round(), tilt)
 	var shell: Color = GOLD if egg.gold else SHELL
 	# Rows of a pixel egg: [height above the ground, half its width].

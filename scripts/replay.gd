@@ -111,4 +111,4 @@ func paint(c: CanvasItem) -> void:
 	if int(game.ticks / 20.0) % 3 < 2:
 		c.draw_circle(Vector2(26, 17), 5, Color("ff5a36"))
 		game._text(c, "Replay", Vector2(40, 23), 16, game.CREAM)
-	game._text(c, "Press anything to skip", Vector2(628, 347), 8, game.CREAM, 2, game.font)
+	game._text(c, "Press anything to skip", Vector2(628, 349), 16, game.CREAM, 2, game.font)

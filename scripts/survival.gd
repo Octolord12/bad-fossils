@@ -159,28 +159,29 @@ func paint_result(c: CanvasItem) -> void:
 	game._text(c, game.reason, Vector2(320, 154), 16, game.CREAM, 1)
 	var note := "You carry %d bones into the next fight" % carried
 	if not won: note = "Dinos beaten: %d. %s" % [beaten(), "A new best!" if fresh else "Your best: %d" % best]
-	game._text(c, note, Vector2(320, 178), 8, game.HOT, 1, game.font)
+	game._line(c, note, Vector2(320, 178), game.HOT)
 	game._buttons(c, ["Next fight" if won else "Try again", "Menu"], 214, true)
 
 # Three mutations side by side. Choosing one starts the next fight.
 func _paint_offer(c: CanvasItem) -> void:
-	c.draw_rect(Rect2(0, 78, 640, 194), Color(0.11, 0.06, 0.15, 0.88))
-	game._text(c, "Wave %d cleared!" % beaten(), Vector2(320, 112), 32, game.TEAM[0], 1)
-	game._text(c, "Pick a mutation for the next fight", Vector2(320, 134), 16, game.HOT, 1)
+	c.draw_rect(Rect2(0, 70, 640, 226), Color(0.11, 0.06, 0.15, 0.92))
+	game._text(c, "Wave %d cleared!" % beaten(), Vector2(320, 102), 32, game.TEAM[0], 1)
+	game._text(c, "Pick a mutation for the next fight", Vector2(320, 123), 16, game.HOT, 1)
 	game.menu_rects.clear()
 	var left := 320.0 - offer.size() * 103.0 + 5.0
 	for i in offer.size():
 		var m: Dictionary = MUTATIONS[offer[i]]
-		var r := Rect2(left + i * 206, 146, 196, 72)
+		var r := Rect2(left + i * 206, 132, 196, 98)
 		var on: bool = i == game.pick
 		game.menu_rects.append(r)
 		c.draw_rect(r, Color("4a3568") if on else Color("2a1c40"))
 		c.draw_rect(r, game.HOT if on else Color("5b4a6e"), false, 2.0)
 		var x := r.get_center().x
-		game._text(c, m.name, Vector2(x, 172), 16, game.HOT if on else game.CREAM, 1)
-		game._text(c, m.how, Vector2(x, 192), 8, game.CREAM, 1, game.font)
+		game._text(c, m.name, Vector2(x, 154), 16, game.HOT if on else game.CREAM, 1)
+		# What it does, over two lines if it needs them.
+		game.story._wrap(c, m.how, Vector2(r.position.x + 6, 177), r.size.x - 12, 16, game.CREAM, 1)
 		var have := int(owned.get(offer[i], 0))
-		if have > 0: game._text(c, "You have %d" % have, Vector2(x, 208), 8, game.TEAM[0], 1, game.font)
-	game._button(c, Rect2(270, 228, 100, 24), "Menu", game.pick == offer.size(), 8)
+		if have > 0: game._line(c, "You have %d" % have, Vector2(x, 222), game.TEAM[0])
+	game._button(c, Rect2(260, 238, 120, 26), "Menu", game.pick == offer.size())
 	var note := "You carry %d bones" % carried + ("" if game.touched[0] else ". Flawless bonus!")
-	game._text(c, note, Vector2(320, 266), 8, game.CREAM, 1, game.font)
+	game._line(c, note, Vector2(320, 286))

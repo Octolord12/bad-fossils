@@ -1,5 +1,5 @@
 extends RefCounted
-## Badges: twenty-one things to earn while you play. game is main.gd.
+## Badges: twenty-four things to earn while you play. game is main.gd.
 ## Only your own dino counts, and only against the computer.
 
 const SAVE := "user://badges.cfg"
@@ -25,6 +25,9 @@ const LIST := [
 	{id = "ball", name = "Striker", how = "Win at egg ball"},
 	{id = "clean", name = "Clean sheet", how = "Win egg ball 5 to 0"},
 	{id = "twins", name = "Twins!", how = "Hatch a golden egg"},
+	{id = "dig", name = "Bone finder", how = "Dig up half a dino or more"},
+	{id = "hall", name = "Curator", how = "All 6 in the museum at 80%"},
+	{id = "end", name = "The end", how = "Finish a whole story"},
 ]
 
 var game
@@ -83,7 +86,11 @@ func save() -> void:
 
 # Hands out a badge the first time.
 func earn(id: String) -> void:
-	if got.has(id) or not counting(): return
+	if counting(): grant(id)
+
+# The same, for things that are not fights.
+func grant(id: String) -> void:
+	if got.has(id): return
 	got[id] = true
 	for b in LIST:
 		if b.id == id: toast = b.name
@@ -157,7 +164,7 @@ func finish(won: bool) -> void:
 	if game.survival.active and game.survival.beaten() >= 5: earn("live")
 	if game.daily.active and game.daily.streak >= 3: earn("habit")
 	var stamps := 0
-	for d in 4: stamps += game.story.stamp_count(d)
+	for d in 6: stamps += game.story.stamp_count(d)
 	if stamps >= 10: earn("tale")
 
 # The little banner when you earn one.
@@ -176,9 +183,11 @@ func progress(id: String) -> String:
 		"bend": return "%d/5" % _ones(bent)
 		"big": return "%d/5" % mini(game.hunt.best, 5)
 		"tour": return "%d/6" % _ones(tour)
+		"hall": return "%d/6" % game.dig.kept.values().filter(func(k): return int(k.pct) >= 80).size()
+		"end": return "%d/40" % mini(game.story.done.max(), 40)
 		"tale":
 			var stamps := 0
-			for d in 4: stamps += game.story.stamp_count(d)
+			for d in 6: stamps += game.story.stamp_count(d)
 			return "%d/10" % mini(stamps, 10)
 	return ""
 
@@ -195,14 +204,15 @@ func paint(c: CanvasItem) -> void:
 	var note := "Fossil dino color unlocked! Press the color button on your dino." if got.size() >= game.skins.BADGES_FOR_FOSSIL else "Earn %d badges to unlock the Fossil dino color" % game.skins.BADGES_FOR_FOSSIL
 	game._text(c, note, Vector2(320, 53), 8, game.HOT, 1, game.font)
 	for i in LIST.size():
-		var r := Rect2(16 + (i % 3) * 206, 58 + int(i / 3.0) * 37, 196, 34)
+		var r := Rect2(16 + (i % 3) * 206, 57 + int(i / 3.0) * 32, 196, 30)
 		var on := got.has(LIST[i].id)
 		c.draw_rect(r, Color("3a2a52") if on else Color("241a34"))
 		if on: c.draw_rect(r, game.HOT, false, 2.0)
-		c.draw_texture(game.art.bone, r.position + Vector2(8, 4), Color.WHITE if on else Color(0.3, 0.25, 0.4))
-		game._text(c, LIST[i].name, r.position + Vector2(36, 16), 16, game.HOT if on else Color("b9a9cc"), 0)
-		game._text(c, LIST[i].how, r.position + Vector2(8, 29), 8, game.CREAM if on else Color("b9a9cc"), 0, game.font)
-		if not on: game._text(c, progress(LIST[i].id), r.position + Vector2(190, 29), 8, game.HOT, 2, game.font)
+		game._text(c, LIST[i].name, r.position + Vector2(36, 15), 16, game.HOT if on else Color("b9a9cc"), 0)
+		game._text(c, LIST[i].how, r.position + Vector2(8, 26), 8, game.CREAM if on else Color("b9a9cc"), 0, game.font)
+		if not on: game._text(c, progress(LIST[i].id), r.position + Vector2(190, 26), 8, game.HOT, 2, game.font)
+	for i in LIST.size():
+		c.draw_texture(game.art.bone, Vector2(24 + (i % 3) * 206, 59 + int(i / 3.0) * 32), Color.WHITE if got.has(LIST[i].id) else Color(0.3, 0.25, 0.4))
 	game._button(c, Rect2(24, 318, 120, 28), "Back", true)
 	game._text(c, "Rounds won %d  lost %d" % [won_total, lost_total], Vector2(616, 328), 16, game.CREAM, 2)
 	game._text(c, "Best win streak %d" % best_streak, Vector2(616, 348), 16, game.HOT, 2)

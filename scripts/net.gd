@@ -8,6 +8,7 @@ const RELAY := "wss://bad-dinos-relay.virajrpoddar.workers.dev"
 const DELAY := 8        # ticks between pressing and acting, which hides the trip over the internet
 const BATCH := 3        # ticks sent per message, to stay well inside the relay's free limits
 const NEXT := 512       # sent along with the buttons: ready for the next round
+const VERSION := 2      # raise this whenever a change would make two games play out differently
 const GIVE_UP := 10000  # milliseconds of silence before the match is called off
 
 # Messages this file sends to the rest of the game.
@@ -124,6 +125,12 @@ func _take(msg: Dictionary) -> void:
 	match msg.get("t", ""):
 		"start": started.emit(int(msg.seed))
 		"pick":
+			# Two versions of the game would drift apart mid-fight, so say so now instead.
+			var other := int(msg.get("v", 1))
+			if other != VERSION:
+				send({t = "old", v = VERSION})
+				_fail("Your rival's game is older. Ask them to refresh" if other < VERSION else "Your game is older. Refresh the page")
+				return
 			their_pick = clampi(int(msg.d), 0, Tuning.DINOS.size() - 1)
 			their_map = clampi(int(msg.get("m", 0)), 0, Maps.LIST.size() - 1)
 		"in":
@@ -131,6 +138,7 @@ func _take(msg: Dictionary) -> void:
 				theirs[_received] = int(b)
 				_received += 1
 			if msg.has("h"): their_hash[int(msg.h[0])] = int(msg.h[1])
+		"old": _fail("Your rival's game is older. Ask them to refresh" if int(msg.v) < VERSION else "Your game is older. Refresh the page")
 		"left": _fail("The other player left")
 		"nobody": _fail("No room with that code")
 		"full": _fail("That room is full")

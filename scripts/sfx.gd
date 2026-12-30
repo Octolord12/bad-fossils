@@ -4,12 +4,18 @@ extends Node
 # The sound files, and the players that play them.
 const NAMES := ["bite", "swing", "heavy", "pop", "pickup", "grow", "jump", "splat", "roar", "crack", "impact", "tick", "select"]
 var _sounds := {}
+## One tune for each arena, in the same order as Maps.LIST, and "night" for everything else:
+## the menus, the stories, The Dig and the museum.
+const ARENAS := ["music", "volcano", "ice", "jungle", "geysers", "river"]
+const QUIET := "night"
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
 var _music: AudioStreamPlayer
 var muted := false
 var tunes := true             # is the music switched on?
-var wanted := false           # does the game want music right now?
+var wanted := ""              # the tune the game wants right now, or "" for none
+var playing := ""             # the tune you can hear
+var _tunes := {}
 const SAVE := "user://sound.cfg"
 
 # Loads the sounds and makes ten players so several can overlap.
@@ -21,7 +27,7 @@ func _ready() -> void:
 		add_child(p)
 		_voices.append(p)
 	_music = AudioStreamPlayer.new()
-	_music.stream = load("res://audio/music.wav")
+	for n in ARENAS + [QUIET]: _tunes[n] = load("res://audio/%s.wav" % n)
 	_music.volume_db = -11.0
 	_music.finished.connect(func(): _music.play())
 	add_child(_music)
@@ -38,13 +44,21 @@ func play(sound: String, pitch := 1.0) -> void:
 	v.pitch_scale = pitch
 	v.play()
 
-# Turns the background music on or off.
-func music(on: bool) -> void:
-	wanted = on
-	if on and tunes and not _music.playing:
-		_music.play()
-	elif not on or not tunes:
-		_music.stop()
+# Asks for a tune, or for silence. _process does the switching, so a menu that opens another
+# menu keeps its tune going instead of starting it again.
+func music(on: bool, tune := "music") -> void:
+	wanted = tune if on else ""
+
+func _process(_d: float) -> void:
+	var next := wanted if tunes else ""
+	if next == playing: return
+	playing = next
+	_music.stop()
+	if next == "": return
+	_music.stream = _tunes[next]
+	_music.volume_db = -15.0 if next == QUIET else -11.0
+	_music.pitch_scale = 1.0
+	_music.play()
 
 # How fast the music plays: 1 is normal.
 func tempo(speed: float) -> void:
@@ -65,7 +79,6 @@ func cycle() -> void:
 		tunes = false
 	else:
 		set_muted(true)
-	music(wanted)
 	_save()
 
 # What the sound button says.

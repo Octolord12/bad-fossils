@@ -45,83 +45,129 @@ static func paint_back(c: CanvasItem, game, m: int, d: float) -> void:
 	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY, MIST, NIGHT][m]
 	c.draw_rect(Rect2(-40, -40, 720, 440), Color("22183e"))
 	c.draw_texture(game.art.sky_dusk, Vector2.ZERO, tint)
-	c.draw_texture(game.art.sky_doom, Vector2.ZERO, Color(1, 1, 1, smoothstep(0.45, 0.95, d)))
+	var doomed := smoothstep(0.45, 0.95, d)
+	if doomed > 0.0: c.draw_texture(game.art.sky_doom, Vector2.ZERO, Color(1, 1, 1, doomed))
 
-# Draws the far background of each arena.
-static func paint_scenery(c: CanvasItem, game, m: int) -> void:
-	var t: int = game.ticks
+# The graphics chip gets its work in batches: shapes of the same kind, drawn one after another,
+# go in a single batch. So everything below draws all of one kind before starting the next,
+# and circles and triangles use the two helpers here, because Godot sends each draw_circle
+# and draw_colored_polygon in a batch of its own.
+
+# A white circle, made once, that dot() stretches and colors.
+static var _disc: Texture2D
+
+## A filled circle that shares its batch with the other dots around it.
+static func dot(c: CanvasItem, at: Vector2, r: float, col: Color) -> void:
+	if r > 100.0:     # too big for the picture to look round
+		c.draw_circle(at, r, col)
+		return
+	if _disc == null:
+		var img := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+		img.fill(Color(1, 1, 1, 0))
+		for y in 256:
+			var half := int(roundf(sqrt(128.0 * 128.0 - (y - 127.5) * (y - 127.5))))
+			img.fill_rect(Rect2i(128 - half, y, half * 2, 1), Color.WHITE)
+		_disc = ImageTexture.create_from_image(img)
+	c.draw_texture_rect(_disc, Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
+
+## A filled shape with 3 or 4 corners that shares its batch with others of as many corners.
+static func shape(c: CanvasItem, points: PackedVector2Array, col: Color) -> void:
+	var cols := PackedColorArray()
+	cols.resize(points.size())
+	cols.fill(col)
+	c.draw_primitive(points, cols, PackedVector2Array())
+
+## Things that move in the far sky, behind the mountains.
+static func paint_far(c: CanvasItem, game, m: int) -> void:
+	if m != 5: return
+	for i in 46:     # stars
+		var at := Vector2(fmod(i * 137.0, 640.0), fmod(i * 61.0, 190.0))
+		var lit := 0.35 + 0.35 * sin(game.ticks * 0.04 + i * 1.7)
+		c.draw_rect(Rect2(at.round(), Vector2(2, 2)), Color(0.85, 0.93, 1.0, lit))
+
+## The part of each arena's background that never moves. It is painted once, when the arena changes.
+static func paint_still(c: CanvasItem, game, m: int) -> void:
+	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY, MIST, NIGHT][m]
+	c.draw_texture(game.art.mountains, Vector2.ZERO, tint)
 	match m:
-		# Tar Pit: mountains and jungle.
-		0:
-			c.draw_texture(game.art.mountains, Vector2.ZERO)
-			c.draw_texture(game.art.jungle, Vector2.ZERO)
-		# Volcano: the mountain, lava streams and rising smoke.
+		0: c.draw_texture(game.art.jungle, Vector2.ZERO)
+		# Volcano: the mountain.
 		1:
-			c.draw_texture(game.art.mountains, Vector2.ZERO, WARM)
-			c.draw_colored_polygon(PackedVector2Array([Vector2(90, 298), Vector2(262, 128), Vector2(310, 128), Vector2(500, 298)]), Color("3a1a24"))
+			shape(c, [Vector2(90, 298), Vector2(262, 128), Vector2(310, 128), Vector2(500, 298)], Color("3a1a24"))
 			c.draw_rect(Rect2(262, 124, 48, 6), Color("ffc45a"))
-			for i in 3:
-				var x := 270.0 + i * 14
-				c.draw_rect(Rect2(x, 128, 6, 30 + i * 22 % 50 + sin(t * 0.05 + i) * 6), Color("e8602c"))
-			for i in 8:
-				var p := fmod(t * 0.004 + i * 0.125, 1.0)
-				c.draw_circle(Vector2(286 + sin(i * 2.0 + p * 4) * 24 + p * 50, 122 - p * 110), 5 + p * 16, Color(0.16, 0.09, 0.12, 0.55 * (1.0 - p)))
-		# Ice Lake: icy peaks and falling snow.
+		# Ice Lake: icy peaks.
 		2:
-			c.draw_texture(game.art.mountains, Vector2.ZERO, COLD)
 			for i in 7:
 				var x := i * 108.0 - 30
 				var h := 46.0 + (i * 37) % 50
-				c.draw_colored_polygon(PackedVector2Array([Vector2(x, 298), Vector2(x + 40, 298 - h), Vector2(x + 90, 298)]), Color("6f9cc4"))
-				c.draw_colored_polygon(PackedVector2Array([Vector2(x + 26, 298 - h * 0.65), Vector2(x + 40, 298 - h), Vector2(x + 58, 298 - h * 0.65)]), Color("e8faff"))
-			for i in 40:
-				var x := fmod(i * 83.0 + sin(t * 0.02 + i) * 14 + 640, 640.0)
-				var y := fmod(i * 47.0 + t * (0.4 + (i % 3) * 0.2), 296.0)
-				c.draw_rect(Rect2(roundf(x), roundf(y), 2, 2), Color(1, 1, 1, 0.75))
-		# Jungle: hanging vines and leaves.
-		3:
-			c.draw_texture(game.art.mountains, Vector2.ZERO, LEAFY)
-			c.draw_texture(game.art.jungle, Vector2.ZERO, LEAFY)
-			for i in 11:
-				var x := i * 64.0 + 14
-				var length := 30.0 + (i * 53) % 70
-				var lean := sin(t * 0.02 + i) * 6
-				c.draw_line(Vector2(x, 0), Vector2(x + lean, length), Color("2f4a26"), 3)
-				c.draw_rect(Rect2(x + lean - 4, length - 3, 8, 6), Color("5c8a34"))
-			for i in 14:
-				c.draw_circle(Vector2(i * 50.0, -8 + (i * 7) % 16), 30, Color("1f3a1e"))
-		# Geyser Field: stone spires and drifting steam.
+				shape(c, [Vector2(x, 298), Vector2(x + 40, 298 - h), Vector2(x + 90, 298)], Color("6f9cc4"))
+				shape(c, [Vector2(x + 26, 298 - h * 0.65), Vector2(x + 40, 298 - h), Vector2(x + 58, 298 - h * 0.65)], Color("e8faff"))
+		3: c.draw_texture(game.art.jungle, Vector2.ZERO, LEAFY)
+		# Geyser Field: stone spires.
 		4:
-			c.draw_texture(game.art.mountains, Vector2.ZERO, MIST)
 			for i in 8:
 				var x := i * 92.0 - 20
 				var h := 40.0 + (i * 41) % 66
-				c.draw_colored_polygon(PackedVector2Array([Vector2(x, 298), Vector2(x + 16, 298 - h), Vector2(x + 30, 298 - h), Vector2(x + 48, 298)]), Color("3d5a66"))
-				c.draw_rect(Rect2(x + 16, 298 - h, 14, 3), Color("9fe8e0"))
-			for i in 16:
-				var p := fmod(t * 0.003 + i * 0.0625, 1.0)
-				c.draw_circle(Vector2(fmod(i * 131.0, 640.0) + sin(p * 6 + i) * 12, 298 - p * 190), 6 + p * 18, Color(0.85, 0.97, 1.0, 0.16 * (1.0 - p)))
-
-		# River: a clear night, with stars, a treeline and fireflies.
+				shape(c, [Vector2(x, 298), Vector2(x + 16, 298 - h), Vector2(x + 30, 298 - h), Vector2(x + 48, 298)], Color("3d5a66"))
+			for i in 8: c.draw_rect(Rect2(i * 92.0 - 4, 258.0 - (i * 41) % 66, 14, 3), Color("9fe8e0"))
+		# River: a treeline.
 		5:
-			for i in 46:
-				var at := Vector2(fmod(i * 137.0, 640.0), fmod(i * 61.0, 190.0))
-				var lit := 0.35 + 0.35 * sin(t * 0.04 + i * 1.7)
-				c.draw_rect(Rect2(at.round(), Vector2(2, 2)), Color(0.85, 0.93, 1.0, lit))
-			c.draw_texture(game.art.mountains, Vector2.ZERO, NIGHT)
 			for i in 15:
 				var x := i * 46.0 - 14
 				var h := 54.0 + (i * 43) % 60
 				for k in 3:
 					var w := 26.0 - k * 7
 					var y := 298 - h * (0.2 + k * 0.27)
-					c.draw_colored_polygon(PackedVector2Array([Vector2(x - w, y), Vector2(x, y - h * 0.42), Vector2(x + w, y)]), Color("0f1d33") if i % 2 else Color("15294a"))
-				c.draw_rect(Rect2(x - 3, 298 - h * 0.22, 6, h * 0.22), Color("0c1626"))
+					shape(c, [Vector2(x - w, y), Vector2(x, y - h * 0.42), Vector2(x + w, y)], Color("0f1d33") if i % 2 else Color("15294a"))
+			for i in 15:
+				var h := 54.0 + (i * 43) % 60
+				c.draw_rect(Rect2(i * 46.0 - 17, 298 - h * 0.22, 6, h * 0.22), Color("0c1626"))
+
+## Things that move in front of the still background: smoke, snow, vines, steam and fireflies.
+static func paint_scenery(c: CanvasItem, game, m: int) -> void:
+	var t: int = game.ticks
+	match m:
+		# Volcano: lava streams and rising smoke.
+		1:
+			for i in 3:
+				var x := 270.0 + i * 14
+				c.draw_rect(Rect2(x, 128, 6, 30 + i * 22 % 50 + sin(t * 0.05 + i) * 6), Color("e8602c"))
+			for i in 8:
+				var p := fmod(t * 0.004 + i * 0.125, 1.0)
+				dot(c, Vector2(286 + sin(i * 2.0 + p * 4) * 24 + p * 50, 122 - p * 110), 5 + p * 16, Color(0.16, 0.09, 0.12, 0.55 * (1.0 - p)))
+		# Ice Lake: falling snow.
+		2:
+			for i in 40:
+				var x := fmod(i * 83.0 + sin(t * 0.02 + i) * 14 + 640, 640.0)
+				var y := fmod(i * 47.0 + t * (0.4 + (i % 3) * 0.2), 296.0)
+				c.draw_rect(Rect2(roundf(x), roundf(y), 2, 2), Color(1, 1, 1, 0.75))
+		# Jungle: hanging vines and leaves.
+		3:
+			for i in 11:
+				var x := i * 64.0 + 14
+				c.draw_line(Vector2(x, 0), Vector2(x + sin(t * 0.02 + i) * 6, 30.0 + (i * 53) % 70), Color("2f4a26"), 3)
+			for i in 11:
+				c.draw_rect(Rect2(i * 64.0 + 10 + sin(t * 0.02 + i) * 6, 27.0 + (i * 53) % 70, 8, 6), Color("5c8a34"))
+			for i in 14: dot(c, Vector2(i * 50.0, -8 + (i * 7) % 16), 30, Color("1f3a1e"))
+		# Geyser Field: drifting steam.
+		4:
+			for i in 16:
+				var p := fmod(t * 0.003 + i * 0.0625, 1.0)
+				dot(c, Vector2(fmod(i * 131.0, 640.0) + sin(p * 6 + i) * 12, 298 - p * 190), 6 + p * 18, Color(0.85, 0.97, 1.0, 0.16 * (1.0 - p)))
+		# River: fireflies.
+		5:
+			var lit := []
 			for i in 18:
-				var glow := maxf(0.0, sin(t * 0.03 + i * 2.1))
-				var at := Vector2(fmod(i * 97.0 + sin(t * 0.011 + i) * 30.0 + 640.0, 640.0), 200.0 + (i * 29) % 84 + sin(t * 0.017 + i * 1.3) * 10.0).round()
-				c.draw_circle(at, 5, Color(0.8, 1.0, 0.4, 0.13 * glow))
-				c.draw_rect(Rect2(at, Vector2(2, 2)), Color(0.9, 1.0, 0.55, glow))
+				var glow := sin(t * 0.03 + i * 2.1)
+				if glow > 0.0: lit.append([Vector2(fmod(i * 97.0 + sin(t * 0.011 + i) * 30.0 + 640.0, 640.0), 200.0 + (i * 29) % 84 + sin(t * 0.017 + i * 1.3) * 10.0).round(), glow])
+			for f in lit: dot(c, f[0], 5, Color(0.8, 1.0, 0.4, 0.13 * f[1]))
+			for f in lit: c.draw_rect(Rect2(f[0], Vector2(2, 2)), Color(0.9, 1.0, 0.55, f[1]))
+
+# The round parts of the platforms, kept until every platform is drawn so they go in one batch.
+static var _round := []
+static func finish_rocks(c: CanvasItem) -> void:
+	for d in _round: dot(c, d[0], d[1], d[2])
+	_round.clear()
 
 ## One platform. left is how many ticks until it breaks.
 static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: float, left: int) -> void:
@@ -146,8 +192,8 @@ static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: 
 			for i in int(r.w / 34):
 				c.draw_rect(Rect2(x + 12 + i * 34, y + 10, 18, 2), Color("4a2c1c"))
 			for side in [x + 4, x + r.w - 4]:
-				c.draw_circle(Vector2(side, y + 14), 9, Color("3f6a2a"))
-				c.draw_circle(Vector2(side + 7, y + 18), 7, Color("5c8a34"))
+				_round.append([Vector2(side, y + 14), 9, Color("3f6a2a")])
+				_round.append([Vector2(side + 7, y + 18), 7, Color("5c8a34")])
 		4:
 			# Pale stone with steam vents.
 			c.draw_texture(game.art[r.tex], Vector2(x, y), Color(0.7, 1.05, 1.1))
@@ -163,8 +209,8 @@ static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: 
 				c.draw_rect(Rect2(side, y, 8, 29), Color("d8c08a"))
 				for k in 4: c.draw_rect(Rect2(side, y + 4 + k * 7, 8, 2), Color("a88a58"))
 			for side in [x, x + r.w]:
-				c.draw_circle(Vector2(side, y + 9), 7, Color("c49a6a"))
-				c.draw_circle(Vector2(side, y + 9), 3, Color("8a5f42"))
+				_round.append([Vector2(side, y + 9), 7, Color("c49a6a")])
+				_round.append([Vector2(side, y + 9), 3, Color("8a5f42")])
 
 # Draws the pit: the liquid, its moving edge, streaks and bubbles.
 static func paint_pit(c: CanvasItem, game, m: int, surface: float) -> void:
@@ -183,7 +229,7 @@ static func paint_pit(c: CanvasItem, game, m: int, surface: float) -> void:
 	for i in 6:
 		var phase := fmod(t * 0.012 + i * 0.37, 1.0)
 		var bx := 60 + fmod(i * 191.0 + floorf(t * 0.012 + i * 0.37) * 73.0, 530.0)
-		if phase < 0.5: c.draw_circle(Vector2(bx, surface + 1), 2 + phase * 9, col[1])
+		if phase < 0.5: dot(c, Vector2(bx, surface + 1), 2 + phase * 9, col[1])
 
 ## Geyser Field: the pit blows its top in the gaps between platforms. Purely drawing.
 static func paint_geysers(c: CanvasItem, game, surface: float) -> void:
@@ -198,12 +244,12 @@ static func paint_geysers(c: CanvasItem, game, surface: float) -> void:
 			c.draw_rect(Rect2(x - 6, surface - h - 10, 12, h + 10), Color("e8faff"))
 			for i in 9:
 				var q := fmod(game.ticks * 0.05 + i * 0.11, 1.0)
-				c.draw_circle(Vector2(x + sin(i * 2.4) * (10 + q * 26), surface - h + q * 40), 4 + (i % 3) * 2, Color(0.9, 1.0, 1.0, 0.8 * (1.0 - q)))
+				dot(c, Vector2(x + sin(i * 2.4) * (10 + q * 26), surface - h + q * 40), 4 + (i % 3) * 2, Color(0.9, 1.0, 1.0, 0.8 * (1.0 - q)))
 		elif p >= game.GEYSER_WARN:
 			# About to blow: bubbles and a flashing mark.
 			for i in 5:
 				var q := fmod(game.ticks * 0.06 + i * 0.2, 1.0)
-				c.draw_circle(Vector2(x - 12 + i * 6, surface - q * 22), 2 + i % 3, Color("e8faff"))
+				dot(c, Vector2(x - 12 + i * 6, surface - q * 22), 2 + i % 3, Color("e8faff"))
 			if int(game.ticks / 5) % 2: c.draw_rect(Rect2(x - 14, surface - 3, 28, 3), Color("e8faff"))
 		else:
 			c.draw_rect(Rect2(x - 12, surface - 2, 24, 2), Color("9fe8e0"))

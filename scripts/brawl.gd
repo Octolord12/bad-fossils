@@ -129,6 +129,6 @@ func paint_result(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 92, 640, 152), Color(0.11, 0.06, 0.15, 0.85))
 	game._text(c, head, Vector2(320, 134), 32, COLORS[champion] if champion >= 0 else game.HOT, 1)
 	game._text(c, game.reason, Vector2(320, 164), 16, game.CREAM, 1)
-	if champion > 0 and game.vs_cpu and not game.demo: game._text(c, "You came " + PLACES[mini(place, 3)], Vector2(320, 182), 8, game.HOT, 1, game.font)
-	elif won and not game.touched[0]: game._text(c, "Flawless!", Vector2(320, 182), 8, game.HOT, 1, game.font)
+	if champion > 0 and game.vs_cpu and not game.demo: game._line(c, "You came " + PLACES[mini(place, 3)], Vector2(320, 182), game.HOT)
+	elif won and not game.touched[0]: game._line(c, "Flawless!", Vector2(320, 182), game.HOT)
 	game._buttons(c, ["Brawl again", "Menu"], 214, true)

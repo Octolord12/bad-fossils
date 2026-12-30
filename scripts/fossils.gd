@@ -6,7 +6,6 @@ extends RefCounted
 const SAVE := "user://fossils.cfg"
 const KEEP := 4               # fossils per arena. The oldest goes first
 const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-const LAST_FRAME := 43        # lying flat, the end of the falling-over animation
 
 var game
 var list := []                # {map, dino, x, face, day}, oldest first
@@ -24,9 +23,17 @@ func bury(f: Fighter) -> void:
 	if here.size() >= KEEP: list.erase(here.pop_front())
 	var now := Time.get_date_dict_from_system()
 	list.append({map = game.map, dino = f.dino, x = _free_spot(f.position.x, here), face = f.face, day = "%s %d" % [MONTHS[now.month - 1], now.day]})
+	save()
+
+func save() -> void:
 	var file := ConfigFile.new()
 	file.set_value("fossils", "list", list)
 	file.save(SAVE)
+
+## Someone dug this one up (dig.gd), so it is no longer in the pit.
+func take(b: Dictionary) -> void:
+	list.erase(b)
+	save()
 
 # The closest place to x that is not on top of another fossil.
 func _free_spot(x: float, here: Array) -> float:
@@ -42,9 +49,8 @@ func paint(c: CanvasItem) -> void:
 	if not game.mode in ["map", "intro", "fight", "impact", "result", "paused"] or game.tutorial.active: return
 	for b in list:
 		if b.map != game.map: continue
-		var key: int = b.dino * 10 + 3     # the bone-colored sheet, shared with skins.gd
-		if not game.skins.cache.has(key): game.skins.cache[key] = game.skins._paint(game.art[Tuning.DINOS[b.dino].art + "1"], 3)
+		var pose: int = game.dig.pose_of(b)     # you will find it lying just like this in The Dig
 		c.draw_set_transform(Vector2(b.x, 346), 0, Vector2(b.face, 1))
-		c.draw_texture_rect_region(game.skins.cache[key], Rect2(-62, -65, 128, 66), Rect2((LAST_FRAME % 8) * 128, int(LAST_FRAME / 8.0) * 66, 128, 66), Color(1, 1, 1, 0.55))
+		c.draw_texture_rect_region(game.art[Tuning.DINOS[b.dino].art + "_bones"], Rect2(-62, -65, 128, 66), Rect2((pose % 8) * 128, int(pose / 8.0) * 66, 128, 66), Color(1, 1, 1, 0.6))
 		c.draw_set_transform(Vector2.ZERO)
 		if game.mode == "intro": game._text(c, "%s, %s" % [Tuning.DINOS[b.dino].name, b.day], Vector2(b.x, 357), 8, game.CREAM, 1, game.font)

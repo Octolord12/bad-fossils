@@ -42,10 +42,14 @@ func _update() -> void:
 
 # Draws the round buttons, brighter while pressed.
 func _draw() -> void:
+	# All the discs, then all the rims, then the labels, so the graphics chip gets few batches.
+	for b in LAYOUT: Maps.dot(self, b[1], b[2], Color(1, 0.96, 0.85, 0.5 if bits & b[0] != 0 else 0.2))
 	for b in LAYOUT:
-		var on: bool = bits & b[0] != 0
-		draw_circle(b[1], b[2], Color(1, 0.96, 0.85, 0.5 if on else 0.2))
-		draw_arc(b[1], b[2], 0, TAU, 28, Color(1, 0.96, 0.85, 0.75), 2.0)
+		for i in 28:
+			var one := Vector2.from_angle(TAU * i / 28.0)
+			var two := Vector2.from_angle(TAU * (i + 1) / 28.0)
+			Maps.shape(self, [b[1] + one * (b[2] - 1), b[1] + one * (b[2] + 1), b[1] + two * (b[2] + 1), b[1] + two * (b[2] - 1)], Color(1, 0.96, 0.85, 0.75))
+	for b in LAYOUT:
 		var fs := 16 if b[3].length() == 1 else 8
 		var w := font.get_string_size(b[3], 0, -1, fs).x
 		draw_string(font, b[1] + Vector2(-w / 2, fs * 0.4), b[3], 0, -1, fs, Color("fff6e0"))

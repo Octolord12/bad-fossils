@@ -156,7 +156,7 @@ func copy() -> void:
 func paint(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.85))
 	game._text(c, "Daily challenge #%d" % day, Vector2(320, 44), 32, game.CREAM, 1)
-	game._text(c, "Same fight for everyone today", Vector2(320, 66), 8, game.HOT, 1, game.font)
+	game._line(c, "Same fight for everyone today", Vector2(320, 66), game.HOT)
 	var fr: int = int(game.ticks / 8) % 6 + 2
 	game._dino(c, game.skins.sheet(mine), fr, Vector2(170, 180), 1.5, 1)
 	game._dino(c, game.art[Tuning.DINOS[rival].art + "2"], fr, Vector2(470, 180), 1.5, -1)
@@ -164,8 +164,8 @@ func paint(c: CanvasItem) -> void:
 	game._text(c, "Rival: " + Tuning.DINOS[rival].name, Vector2(470, 204), 16, game.TEAM[1], 1)
 	game._text(c, "vs", Vector2(320, 160), 32, game.CREAM, 1)
 	game._text(c, "%s: %s" % [TWISTS[twist].name, TWISTS[twist].say], Vector2(320, 236), 16, game.HOT, 1, game.font)
-	game._text(c, "Arena: " + str(Maps.LIST[map].name), Vector2(320, 256), 8, game.CREAM, 1, game.font)
+	game._line(c, "Arena: " + str(Maps.LIST[map].name), Vector2(320, 256), game.CREAM)
 	var note := "Not beaten yet today" if today_best() == 0 else "Your best today: %d seconds" % today_best()
 	if live_streak() > 0: note += "    Streak: %d" % live_streak()
-	game._text(c, note, Vector2(320, 278), 8, game.CREAM, 1, game.font)
+	game._line(c, note, Vector2(320, 278), game.CREAM)
 	game._buttons(c, ["Fight!", "Back"], 316, true)

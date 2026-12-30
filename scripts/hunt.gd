@@ -178,5 +178,5 @@ func paint_result(c: CanvasItem) -> void:
 		level += 1     # look ahead at the next giant's name
 		note = ("A new best! " if fresh else "") + "Next: " + giant_name()
 		level -= 1
-	game._text(c, note, Vector2(320, 178), 8, game.HOT, 1, game.font)
+	game._line(c, note, Vector2(320, 178), game.HOT)
 	game._buttons(c, ["Next giant" if won else "Try again", "Menu"], 214, true)

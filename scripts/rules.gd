@@ -37,7 +37,7 @@ func cycle() -> void:
 
 # Only plain fights can have a rule. Every other mode has rules of its own.
 func allowed() -> bool:
-	return not (game.online or game.rung >= 0 or game.story.active or game.tutorial.active or game.daily.active or game.survival.active or game.hunt.active)
+	return not (game.online or game.rung >= 0 or game.story.active or game.tutorial.active or game.daily.active or game.survival.active or game.hunt.active or game.night.active or game.party.active)
 
 ## Runs at the start of every round, after the fighters exist.
 func apply() -> void:
