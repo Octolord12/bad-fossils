@@ -79,6 +79,9 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 	if good and foe.state == "charge" and dist < 180:
 		tap = Pad.JUMP
 		return
+	if good and foe.state == "wave" and not foe.hit_done and absf(me.position.x - foe.wave_x) < 80:
+		tap = Pad.JUMP
+		return
 	if good and dist < reach * 1.2 and foe.state in ["heavy", "ready"] and randf() < 0.7:
 		tap = Pad.DODGE
 		return
@@ -86,20 +89,29 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 		tap = Pad.DODGE
 		return
 	# 3. Throw a bone if there's one to spare, or to finish the fight.
-	var can_throw: bool = me.bones > 1 and dist > reach and dist < 340 and game.thrown.is_empty() and foe.safe == 0
+	var hunted: bool = game.hunt.active and me.id == 1     # a giant neither throws nor eats
+	var can_throw: bool = not hunted and me.bones > 1 and dist > reach and dist < 340 and game.thrown.is_empty() and foe.safe == 0
 	if good and can_throw and randf() < (0.45 if foe.bones == 1 else (0.13 if me.bones >= foe.bones else 0.05)):
 		tap = Pad.THROW
 		return
-	# 4. Grab loose bones.
+	# 4. Crack an egg before the other dino does.
+	var egg: float = game.nest.where()
+	if egg >= 0 and not hunted and good and absf(egg - me.position.x) < dist + 40:
+		var way := Pad.RIGHT if egg > me.position.x else Pad.LEFT
+		hold = way
+		if absf(egg - me.position.x) < 30.0 * me.px(): tap = Pad.LIGHT
+		elif _blocked(me, way, game): tap = Pad.JUMP
+		return
+	# 5. Grab loose bones.
 	var bone: float = game.nearest_bone(me.position.x)
-	if bone >= 0 and (absf(bone - me.position.x) < dist + 60 or good):
+	if bone >= 0 and not hunted and (absf(bone - me.position.x) < dist + 60 or good):
 		if dist > 190 and absf(bone - me.position.x) > 90 and randf() < 0.3:
 			tap = Pad.ROAR
 			return
 		hold = Pad.RIGHT if bone > me.position.x else Pad.LEFT
 		if _blocked(me, hold, game): tap = Pad.JUMP
 		return
-	# 5. Fight.
+	# 6. Fight.
 	if dist < reach:
 		if not good:
 			hold = [0, toward, Pad.LEFT + Pad.RIGHT - toward][randi() % 3]
@@ -115,7 +127,7 @@ func _decide(me: Fighter, foe: Fighter, game) -> void:
 	else:
 		hold = toward
 		if _blocked(me, hold, game): tap = Pad.JUMP
-		elif good and dist < reach + (45 if me.dino == 2 else (20 if me.dino == 3 else 110)) and randf() < 0.3: tap = Pad.POUNCE
+		elif good and dist < reach + (45 if me.dino == 2 else (20 if me.dino == 3 else (90 if me.dino == Tuning.SPINO else 110))) and randf() < 0.3: tap = Pad.POUNCE
 		elif good and randf() < 0.07: tap = Pad.JUMP
 
 # Looks one step ahead to see if the ground changes.

@@ -46,6 +46,10 @@ func music(on: bool) -> void:
 	elif not on or not tunes:
 		_music.stop()
 
+# How fast the music plays: 1 is normal.
+func tempo(speed: float) -> void:
+	_music.pitch_scale = speed
+
 # Mutes or unmutes everything.
 func set_muted(m: bool) -> void:
 	muted = m

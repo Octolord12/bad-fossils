@@ -45,6 +45,8 @@ var grow_flash := 0
 var lost_by := ""
 var flaps := 0                # pterodactyl: flaps used since leaving the ground
 var held := 0                 # this tick's buttons
+var wave_x := 0.0             # where the Spinosaurus's wave has rolled to
+var wave_y := 0.0
 var frame := 0
 var anim_clock := 0.0
 
@@ -52,14 +54,28 @@ var anim_clock := 0.0
 func setup(g, i: int, x: float) -> void:
 	game = g
 	id = i
-	tex = load("res://art/%s%d.png" % [kind().art, i + 1])
+	tex = load("res://art/%s%d.png" % [kind().art, i % 2 + 1])
 	bones = Tuning.START_BONES
 	face = 1 if i == 0 else -1
 	position = Vector2(x, game.floor_at(x))
 
 # The stat sheet for this species (from tuning.gd).
 func kind() -> Dictionary:
-	return Tuning.DINOS[dino]
+	return Tuning.DINOS[dino] if mods.is_empty() else mods
+
+# This dino's own copy of the stat sheet, once a survival mutation or match rule has changed it.
+var mods := {}
+var spill := 0                # extra bones that fall out every time one is knocked loose
+
+# Multiplies one stat, for this dino and this round only.
+func tweak(stat: String, times: float) -> void:
+	if mods.is_empty(): mods = Tuning.DINOS[dino].duplicate()
+	mods[stat] = float(mods.get(stat, 1.0)) * times
+
+# Everyone this dino can hit. It is more than one for the giant in a pack hunt, and in a brawl.
+func rivals() -> Array:
+	if game.brawl.on(): return game.fighters.filter(func(f: Fighter): return f != self)
+	return game.hunt.hunters() if game.hunt.active and id == 1 else [foe]
 
 # How many screen pixels one art pixel takes. Bigger dinos are drawn bigger.
 func px() -> int:
@@ -146,6 +162,8 @@ func step(bits: int) -> void:
 				go("stomp")
 			elif dino == 3 and t >= Tuning.SWING.start:
 				go("swing")
+			elif dino == Tuning.SPINO and t >= Tuning.WAVE.start:
+				go("wave")
 			elif (dino == 0 or dino == Tuning.PTERO) and t >= Tuning.POUNCE.start:
 				go("pounce")
 				var hop: Dictionary = Tuning.SWOOP if dino == Tuning.PTERO else Tuning.POUNCE
@@ -155,6 +173,7 @@ func step(bits: int) -> void:
 		"charge": _charge()
 		"stomp": _stomp()
 		"swing": _tail_swing()
+		"wave": _wave()
 		# Raptor or Ptero in mid-leap.
 		"pounce":
 			if not hit_done and _touch(Tuning.POUNCE, 20, 26):
@@ -213,7 +232,7 @@ func _free(dir: int) -> void:
 		walk_ticks = walk_ticks + 1 if dir != 0 else 0
 		var sp: float = Tuning.SPEED[size] * kind().speed
 		if walk_ticks > 16 and dir == face: sp *= Tuning.RUN_BONUS
-		if in_tar(): sp *= 0.78 - 0.45 * sink
+		if in_tar(): sp *= lerpf(0.78 - 0.45 * sink, 1.0, 0.75 * float(kind().get("swim", 0.0)))
 		vel.x = move_toward(vel.x, dir * sp, 0.55 if in_tar() else float(game.arena().grip))
 		# One button, one action.
 		if pressed(Pad.JUMP):
@@ -305,10 +324,50 @@ func _stomp() -> void:
 		game.splash(position.x, 14)
 		Sfx.play("heavy", 0.7)
 		var reach: float = Tuning.STOMP.reach * (1.0 + 0.2 * size)
-		var gap := foe.position.x - position.x
-		if foe.on_ground and foe.safe == 0 and foe.state != "dead" and absf(gap) <= reach:
-			foe.take_hit(Tuning.STOMP, 1 if gap >= 0 else -1, power())
+		for r: Fighter in rivals():
+			var gap := r.position.x - position.x
+			if r.on_ground and r.safe == 0 and r.state != "dead" and absf(gap) <= reach:
+				r.take_hit(Tuning.STOMP, 1 if gap >= 0 else -1, power())
 	if t >= Tuning.STOMP.time: go("free")
+
+# Spinosaurus special move.
+## Slaps the ground and sends a wave rolling ahead. In the tar it also drags its victim down.
+func _wave() -> void:
+	vel.x *= 0.5
+	if t == 1:
+		wave_x = position.x + face * 34.0 * px()
+		wave_y = game.floor_at(wave_x)
+		game.shake = maxf(game.shake, 4.0)
+		Sfx.play("splat", 0.7)
+	if not hit_done:
+		wave_x += face * Tuning.WAVE.speed
+		# It pours off the end of a platform, but breaks against the side of one.
+		var ground: float = game.floor_at(clampf(wave_x, 24.0, 616.0))
+		if ground > wave_y: wave_y = minf(ground, wave_y + 6.0)
+		if ground < wave_y - 4.0 or wave_x < 0.0 or wave_x > 640.0:
+			hit_done = true
+			game.splash(wave_x, 8)
+			return
+		for r: Fighter in rivals():
+			if r.safe == 0 and r.state != "dead" and absf(r.position.x - wave_x) < Tuning.WAVE.wide + 8.0 * r.px() and absf(r.position.y - wave_y) < Tuning.WAVE.tall:
+				hit_done = true
+				if r.in_tar(): r.sink = minf(1.0, r.sink + Tuning.WAVE.sink)
+				r.take_hit(Tuning.WAVE, face, power())
+				game.splash(wave_x, 14)
+	if t >= Tuning.WAVE.time: go("free")
+
+# A curl of tar, or of dust when it runs along a platform.
+func _draw_wave() -> void:
+	var tar: bool = game.rock_under(wave_x) < 0
+	var dark := Color("120a1c") if tar else Color("5c4a3d")
+	var lit := Color("5a3f7a") if tar else Color("c9b28c")
+	for k in 9:
+		var tall: float = [6, 12, 20, 27, 32, 34, 28, 16, 6][k] * minf(1.0, t / 5.0)
+		tall = roundf((tall + sin(t * 0.7 + k) * 2.0) / 2.0) * 2.0
+		var at := Vector2(roundf(wave_x - position.x) + (k - 5) * 5 * face, wave_y - position.y)
+		draw_rect(Rect2(at.x - 2, at.y - tall, 5, tall), dark)
+		draw_rect(Rect2(at.x - 2, at.y - tall, 5, 4), lit)
+	draw_rect(Rect2(roundf(wave_x - position.x) + (6 if face > 0 else -16), wave_y - position.y - 34, 10, 5), lit)
 
 # Ankylosaurus special move.
 ## The club comes over the top and lands on whoever is close, in front or behind.
@@ -319,11 +378,12 @@ func _tail_swing() -> void:
 		game.splash(position.x + face * 40.0 * px(), 8)
 		Sfx.play("heavy", 0.8)
 	if t >= 4 and t < 10 and not hit_done:
-		var gap := foe.position.x - position.x
-		var close := absf(gap) <= Tuning.SWING.reach * px() and foe.position.y > position.y - 60.0 * px()
-		if close and foe.safe == 0 and foe.state != "dead":
-			hit_done = true
-			foe.take_hit(Tuning.SWING, 1 if gap >= 0 else -1, power())
+		for r: Fighter in rivals():
+			var gap := r.position.x - position.x
+			var close := absf(gap) <= Tuning.SWING.reach * px() and r.position.y > position.y - 60.0 * px()
+			if close and r.safe == 0 and r.state != "dead":
+				hit_done = true
+				r.take_hit(Tuning.SWING, 1 if gap >= 0 else -1, power())
 	if t >= (Tuning.SWING.time if hit_done else Tuning.SWING.miss): go("free")
 
 # Triceratops special move.
@@ -361,11 +421,16 @@ func _touch(a: Dictionary, reach: int, tall: int) -> bool:
 	var s := px()
 	var y := position.y + sink * 26 * s
 	var box := Rect2(position.x if face > 0 else position.x - reach * s, y - tall * s, reach * s, tall * s + 6)
-	if foe.safe > 0 or foe.state == "dead" or not box.intersects(foe.hurtbox()):
-		return false
-	hit_done = true
-	foe.take_hit(a, face, power())
-	return true
+	# An egg or a rival's baby in the way takes the bite as well.
+	var snack: bool = game.nest.bite(self, box, a.crack) or game.ball.bite(self, box, a.crack)
+	for r: Fighter in rivals():
+		if r.safe > 0 or r.state == "dead" or not box.intersects(r.hurtbox()): continue
+		hit_done = true
+		foe = r
+		r.take_hit(a, face, power())
+		return true
+	hit_done = snack
+	return false
 
 # Being hit: add crack damage, get knocked back, freeze and shake the screen.
 func take_hit(a: Dictionary, dir: int, p: float) -> void:
@@ -373,14 +438,18 @@ func take_hit(a: Dictionary, dir: int, p: float) -> void:
 	combo += 1
 	combo_clock = 50
 	if combo >= 2: game.say(self, "%d hits!" % combo)
-	game.hits[1 - id] += 1
-	game.best_combo[1 - id] = maxi(game.best_combo[1 - id], combo)
+	if not game.brawl.on():     # in a brawl anyone could have done it
+		game.hits[1 - id] += 1
+		game.best_combo[1 - id] = maxi(game.best_combo[1 - id], combo)
 	game.touched[id] = true
 	crack += a.crack * p * kind().armor
 	flash = 5
 	go("stun")
 	stun_for = a.stun
 	vel = Vector2(dir * a.push * (1.2 - 0.18 * size) * (1.0 - 0.5 * sink), -1.6 if a.crack < 60 else -3.4)
+	if game.hunt.active and id == 1:     # a giant shrugs hits off
+		stun_for = int(stun_for * 0.5)
+		vel *= 0.4
 	if sink < 0.35: on_ground = false
 	else: vel.y = 0.0
 	game.hitstop = 4 if a.crack < 60 else 8
@@ -390,7 +459,7 @@ func take_hit(a: Dictionary, dir: int, p: float) -> void:
 	# A full crack bar knocks bones loose.
 	if crack >= 100.0:
 		crack = 0.0
-		lose_bone(dir, 2 if size == 2 and a.crack >= 90 else 1)
+		lose_bone(dir, (2 if size == 2 and a.crack >= 90 else 1) + (spill if bones > 2 else 0))
 	# Four quick hits in a row pushes you away, so nobody can be hit forever.
 	elif combo >= 4:
 		combo = 0
@@ -420,6 +489,7 @@ func _resize() -> void:
 	size = 0
 	for i in 3:
 		if bones >= Tuning.SIZE_AT[i]: size = i
+	if (game.hunt.active and id != 1) or game.brawl.on(): size = mini(size, 1)     # there is no room for more huge ones
 	if size > was:
 		grow_flash = 40
 		Sfx.play("grow")
@@ -518,6 +588,7 @@ func _animate(dir: int) -> void:
 		"land": _show("latched" if dino == 1 and stun_for == Tuning.CHARGE.hit and t < 8 else "land", 0)
 		"stomp": _show("latched" if t < 12 else "land", 0)
 		"charge": _show("run", int(t / 3))
+		"wave": _show("latched" if t < 5 else "land", 0)
 		"swing": _show("pounce" if t < 4 else ("latched" if t < 18 else "land"), 0)
 		"dead": _show("dead", mini(5, int(t / 7)))
 	queue_redraw()
@@ -537,6 +608,7 @@ func _draw() -> void:
 	if flash > 0: col = Color(3, 3, 3)
 	var shift := Vector2(0, roundf(sink * 26 * s))
 	if state == "ready": shift.x = (t % 2) * 2 - 1
+	if state == "wave" and not hit_done and t > 0: _draw_wave()
 	draw_set_transform(shift, 0, Vector2(face, 1))
 	draw_texture_rect_region(tex, Rect2(-62 * s, -65 * s, 128 * s, 66 * s), src, col)
 	draw_set_transform(Vector2.ZERO)

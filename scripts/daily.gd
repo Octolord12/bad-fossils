@@ -50,7 +50,7 @@ func pick_day(date := "") -> void:
 	# The date is turned into a starting number, so everyone gets the same "random" picks.
 	r.seed = hash("bad dinos " + date)
 	seed_value = r.randi()
-	var kinds: int = Tuning.DINOS.size()
+	var kinds := 5         # the first five dinos, for the same reason as the arenas below
 	# The rival is always a different species from yours.
 	mine = r.randi() % kinds
 	rival = (mine + 1 + r.randi() % (kinds - 1)) % kinds

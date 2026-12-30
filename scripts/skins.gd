@@ -1,11 +1,12 @@
 extends RefCounted
-## Dino colors earned with story stamps. They only change how your dino looks.
+## Dino colors earned with story stamps, or with wins for dinos that have no story. They only change how your dino looks.
 ## game is main.gd.
 
 const SAVE := "user://skins.cfg"
 const NAMES := ["Classic", "Midnight", "Gold", "Fossil"]
 const BADGES_FOR_FOSSIL := 4
 const NEED := [0, 10, 40]        # stamps with that dino
+const NEED_WINS := [0, 5, 20]    # rounds won as the Ptero or Spino, who have no story
 ## Shadow, body and highlight for each new color.
 const RAMPS := {
 	1: [Color("1c1238"), Color("5b3fa6"), Color("b9a2ff")],
@@ -15,7 +16,7 @@ const RAMPS := {
 
 # Which color is chosen for each dino, and repainted sprite sheets kept for reuse.
 var game
-var chosen := [0, 0, 0, 0, 0]
+var chosen := [0, 0, 0, 0, 0, 0]
 var cache := {}
 
 # Runs when the game opens: load the chosen colors.
@@ -23,13 +24,13 @@ func _init(g) -> void:
 	game = g
 	var f := ConfigFile.new()
 	if f.load(SAVE) != OK: return
-	for i in 5: chosen[i] = clampi(int(f.get_value("skins", "dino%d" % i, 0)), 0, NAMES.size() - 1)
+	for i in chosen.size(): chosen[i] = clampi(int(f.get_value("skins", "dino%d" % i, 0)), 0, NAMES.size() - 1)
 
 # Has this color been earned for this dino?
 func open(d: int, skin: int) -> bool:
 	if d >= chosen.size(): return false
-	if d == 4: return skin == 0 or (skin == 3 and game.badges.got.size() >= BADGES_FOR_FOSSIL)   # no story for the Ptero
 	if skin == 3: return game.badges.got.size() >= BADGES_FOR_FOSSIL   # earned with badges, not stamps
+	if d >= 4: return int(game.badges.dino_wins.get(d, 0)) >= NEED_WINS[skin]
 	return game.story.stamp_count(d) >= NEED[skin]
 
 ## The color this dino wears. Falls back to classic if the stamps are gone.
@@ -49,7 +50,7 @@ func cycle(d: int) -> void:
 		if open(d, at): break
 	chosen[d] = at
 	var f := ConfigFile.new()
-	for i in 5: f.set_value("skins", "dino%d" % i, chosen[i])
+	for i in chosen.size(): f.set_value("skins", "dino%d" % i, chosen[i])
 	f.save(SAVE)
 	Sfx.play("grow", 1.3)
 
@@ -99,11 +100,12 @@ var buttons := {}      # dino -> where its color button was painted this frame
 
 ## Sits at the top of a dino's card. Before anything is unlocked it shows the progress.
 func paint_button(c: CanvasItem, d: int, card: Rect2) -> void:
-	if d >= chosen.size() or (d == 4 and not any_open(d)): return
-	var r := Rect2(card.position.x + 12, card.position.y + 6, card.size.x - 24, 20)
+	if d >= chosen.size(): return
+	var r := Rect2(card.position.x + 6, card.position.y + 6, card.size.x - 12, 20)
 	var x := r.get_center().x
 	if not any_open(d):
-		game._text(c, "Stamps %d/%d" % [game.story.stamp_count(d), NEED[1]], Vector2(x, r.position.y + 14), 8, Color("8d7a9e"), 1, game.font)
+		var tally := "Wins %d/%d" % [game.badges.dino_wins.get(d, 0), NEED_WINS[1]] if d >= 4 else "Stamps %d/%d" % [game.story.stamp_count(d), NEED[1]]
+		game._text(c, tally, Vector2(x, r.position.y + 14), 8, Color("8d7a9e"), 1, game.font)
 		return
 	buttons[d] = r
 	c.draw_rect(r, Color("3a2a52"))

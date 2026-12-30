@@ -1,14 +1,16 @@
 class_name Maps
-## The five arenas: what makes each one play differently, and how it looks.
+## The six arenas: what makes each one play differently, and how it looks.
 
+## current: how hard the pit drags along anything standing or floating in it.
 ## sink: how fast the pit swallows. grip: how quickly a dino starts and stops on a platform.
 ## bombs: seconds before things start falling. often: smaller means they fall more often.
 const LIST := [
 	{name = "Tar Pit", blurb = "The classic", pit = "tar", sink = 1.0, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 0.0},
 	{name = "Volcano", blurb = "Lava bombs", pit = "lava", sink = 1.25, grip = 0.55, bombs = 8, often = 0.75, wear = false, sway = 0.0},
-	{name = "Ice Lake", blurb = "Slippery, cracking", pit = "icy water", sink = 1.0, grip = 0.12, bombs = 27, often = 1.0, wear = true, sway = 0.0},
+	{name = "Ice Lake", blurb = "Slippery ice", pit = "icy water", sink = 1.0, grip = 0.12, bombs = 27, often = 1.0, wear = true, sway = 0.0},
 	{name = "Jungle", blurb = "Swaying branches", pit = "swamp", sink = 0.9, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 18.0},
 	{name = "Geysers", blurb = "Ride the blasts", pit = "hot spring", sink = 1.1, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 0.0, geysers = true},
+	{name = "River", blurb = "Strong current", pit = "river", sink = 0.85, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 0.0, current = 1.1},
 ]
 # To change how an arena plays, edit its row above. To change how it looks, edit the code below.
 const LADDER := [0, 2, 0, 3, 1]     # which arena each arcade ladder fight is in
@@ -20,6 +22,7 @@ const PIT := [
 	[Color("14365c"), Color("bfeaff"), Color("2a5d8c")],
 	[Color("1e3320"), Color("7a9a3a"), Color("35532c")],
 	[Color("1f6a78"), Color("9fe8e0"), Color("3d98a0")],
+	[Color("12263f"), Color("6fa8c9"), Color("2b5673")],
 ]
 # Particle colors for splashes, one pair per arena.
 const SPLASH := [
@@ -28,16 +31,18 @@ const SPLASH := [
 	[Color("7fc4e8"), Color("e8faff")],
 	[Color("4d7030"), Color("9ab84a")],
 	[Color("9fe8e0"), Color("e8faff")],
+	[Color("6fa8c9"), Color("d5efff")],
 ]
 # Color tints that recolor the same art for Volcano, Ice Lake and Jungle.
 const WARM := Color(1.15, 0.62, 0.5)
 const COLD := Color(0.65, 0.9, 1.35)
 const LEAFY := Color(0.62, 1.05, 0.7)
 const MIST := Color(0.7, 1.0, 1.15)
+const NIGHT := Color(0.36, 0.52, 0.86)
 
 # Draws the sky, fading to the doom sky as the end gets close. m is the arena number.
 static func paint_back(c: CanvasItem, game, m: int, d: float) -> void:
-	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY, MIST][m]
+	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY, MIST, NIGHT][m]
 	c.draw_rect(Rect2(-40, -40, 720, 440), Color("22183e"))
 	c.draw_texture(game.art.sky_dusk, Vector2.ZERO, tint)
 	c.draw_texture(game.art.sky_doom, Vector2.ZERO, Color(1, 1, 1, smoothstep(0.45, 0.95, d)))
@@ -97,6 +102,27 @@ static func paint_scenery(c: CanvasItem, game, m: int) -> void:
 				var p := fmod(t * 0.003 + i * 0.0625, 1.0)
 				c.draw_circle(Vector2(fmod(i * 131.0, 640.0) + sin(p * 6 + i) * 12, 298 - p * 190), 6 + p * 18, Color(0.85, 0.97, 1.0, 0.16 * (1.0 - p)))
 
+		# River: a clear night, with stars, a treeline and fireflies.
+		5:
+			for i in 46:
+				var at := Vector2(fmod(i * 137.0, 640.0), fmod(i * 61.0, 190.0))
+				var lit := 0.35 + 0.35 * sin(t * 0.04 + i * 1.7)
+				c.draw_rect(Rect2(at.round(), Vector2(2, 2)), Color(0.85, 0.93, 1.0, lit))
+			c.draw_texture(game.art.mountains, Vector2.ZERO, NIGHT)
+			for i in 15:
+				var x := i * 46.0 - 14
+				var h := 54.0 + (i * 43) % 60
+				for k in 3:
+					var w := 26.0 - k * 7
+					var y := 298 - h * (0.2 + k * 0.27)
+					c.draw_colored_polygon(PackedVector2Array([Vector2(x - w, y), Vector2(x, y - h * 0.42), Vector2(x + w, y)]), Color("0f1d33") if i % 2 else Color("15294a"))
+				c.draw_rect(Rect2(x - 3, 298 - h * 0.22, 6, h * 0.22), Color("0c1626"))
+			for i in 18:
+				var glow := maxf(0.0, sin(t * 0.03 + i * 2.1))
+				var at := Vector2(fmod(i * 97.0 + sin(t * 0.011 + i) * 30.0 + 640.0, 640.0), 200.0 + (i * 29) % 84 + sin(t * 0.017 + i * 1.3) * 10.0).round()
+				c.draw_circle(at, 5, Color(0.8, 1.0, 0.4, 0.13 * glow))
+				c.draw_rect(Rect2(at, Vector2(2, 2)), Color(0.9, 1.0, 0.55, glow))
+
 ## One platform. left is how many ticks until it breaks.
 static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: float, left: int) -> void:
 	# Each arena draws its platforms its own way.
@@ -126,6 +152,19 @@ static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: 
 			# Pale stone with steam vents.
 			c.draw_texture(game.art[r.tex], Vector2(x, y), Color(0.7, 1.05, 1.1))
 			c.draw_rect(Rect2(x + 6, y + 2, r.w - 12, 2), Color("9fe8e0"))
+		5:
+			# A raft of logs, seen from the side, tied with rope.
+			c.draw_rect(Rect2(x, y + 2, r.w, 13), Color("6a4a3a"))
+			c.draw_rect(Rect2(x, y + 2, r.w, 4), Color("9c7452"))
+			c.draw_rect(Rect2(x + 5, y + 17, r.w - 10, 11), Color("4d3530"))
+			for i in int(r.w / 40):
+				c.draw_rect(Rect2(x + 10 + i * 40, y + 9, 22, 2), Color("4d3530"))
+			for side in [x + 22, x + r.w - 30]:
+				c.draw_rect(Rect2(side, y, 8, 29), Color("d8c08a"))
+				for k in 4: c.draw_rect(Rect2(side, y + 4 + k * 7, 8, 2), Color("a88a58"))
+			for side in [x, x + r.w]:
+				c.draw_circle(Vector2(side, y + 9), 7, Color("c49a6a"))
+				c.draw_circle(Vector2(side, y + 9), 3, Color("8a5f42"))
 
 # Draws the pit: the liquid, its moving edge, streaks and bubbles.
 static func paint_pit(c: CanvasItem, game, m: int, surface: float) -> void:
@@ -136,7 +175,9 @@ static func paint_pit(c: CanvasItem, game, m: int, surface: float) -> void:
 		var up := 2.0 if sin(x * 0.045 + t * 0.03) > 0.25 else 0.0
 		c.draw_rect(Rect2(x, surface - up, 8, 2 + up), col[1])
 	for i in 14:
-		var x := fmod(i * 97.0 + t * (0.1 + (i % 3) * 0.06), 680.0) - 20
+		var flow := 0.1 + (i % 3) * 0.06
+		if LIST[m].has("current"): flow = (1.2 + (i % 3) * 0.5) * game.wind_dir()
+		var x := fposmod(i * 97.0 + t * flow, 680.0) - 20
 		c.draw_rect(Rect2(roundf(x), 310 + (i * 17) % 44, 18 + (i % 4) * 10, 2), col[2])
 	if m == 2: return     # nothing bubbles up through ice water
 	for i in 6:

@@ -1,5 +1,5 @@
 extends RefCounted
-## Badges: fifteen things to earn while you play. game is main.gd.
+## Badges: twenty-one things to earn while you play. game is main.gd.
 ## Only your own dino counts, and only against the computer.
 
 const SAVE := "user://badges.cfg"
@@ -10,7 +10,7 @@ const LIST := [
 	{id = "tar", name = "Tar walker", how = "Burst out of the pit"},
 	{id = "arm", name = "Bone arm", how = "Land 10 throws"},
 	{id = "heavy", name = "Heavyweight", how = "Carry 12 bones"},
-	{id = "herd", name = "Full herd", how = "Win with all 5 dinos"},
+	{id = "herd", name = "Full herd", how = "Win with all 6 dinos"},
 	{id = "sky", name = "Sky watcher", how = "Win as the rock lands"},
 	{id = "boss", name = "Pit boss", how = "Beat the arcade ladder"},
 	{id = "live", name = "Survivor", how = "Beat 5 in survival"},
@@ -18,7 +18,13 @@ const LIST := [
 	{id = "tale", name = "Storyteller", how = "Earn 10 story stamps"},
 	{id = "flaw", name = "Untouchable", how = "Win without being hit"},
 	{id = "combo", name = "Combo king", how = "Land a 3 hit combo"},
-	{id = "tour", name = "World tour", how = "Win on all 5 arenas"},
+	{id = "tour", name = "World tour", how = "Win on all 6 arenas"},
+	{id = "slay", name = "Giant slayer", how = "Win a pack hunt"},
+	{id = "big", name = "Big game", how = "Win 5 hunts in a row"},
+	{id = "bend", name = "Rule bender", how = "Win with 5 match rules"},
+	{id = "ball", name = "Striker", how = "Win at egg ball"},
+	{id = "clean", name = "Clean sheet", how = "Win egg ball 5 to 0"},
+	{id = "twins", name = "Twins!", how = "Hatch a golden egg"},
 ]
 
 var game
@@ -32,6 +38,7 @@ var won_total := 0            # rounds won and lost against the computer, ever
 var lost_total := 0
 var streak := 0               # wins in a row right now
 var best_streak := 0
+var bent := 0                 # one bit for each match rule you have won with
 var tour := 0                 # one bit for each arena you have won on
 var dino_wins := {}           # dino number -> rounds won with it
 var ladder_ticks := 0         # fighting time of the ladder run in progress
@@ -46,6 +53,7 @@ func _init(g) -> void:
 		if f.get_value("got", b.id, false): got[b.id] = true
 	throws = int(f.get_value("count", "throws", 0))
 	herd = int(f.get_value("count", "herd", 0))
+	bent = int(f.get_value("count", "bent", 0))
 	tour = int(f.get_value("count", "tour", 0))
 	won_total = int(f.get_value("record", "won", 0))
 	lost_total = int(f.get_value("record", "lost", 0))
@@ -63,6 +71,7 @@ func save() -> void:
 	for id in got: f.set_value("got", id, true)
 	f.set_value("count", "throws", throws)
 	f.set_value("count", "herd", herd)
+	f.set_value("count", "bent", bent)
 	f.set_value("count", "tour", tour)
 	f.set_value("record", "won", won_total)
 	f.set_value("record", "lost", lost_total)
@@ -135,9 +144,14 @@ func finish(won: bool) -> void:
 	save()
 	if herd == (1 << Tuning.DINOS.size()) - 1: earn("herd")
 	tour |= 1 << game.map
+	if game.rules.now > 0: bent |= 1 << game.rules.now
 	save()
-	if tour == 31: earn("tour")   # all five arenas
-	if not game.touched[0]: earn("flaw")
+	if _ones(bent) >= 5: earn("bend")
+	if game.ball.on():
+		earn("ball")
+		if game.ball.goals[0] == game.ball.GOALS and game.ball.goals[1] == 0: earn("clean")
+	if tour == 63: earn("tour")   # all six arenas
+	if not game.touched[0] and not game.ball.on(): earn("flaw")
 	if game.fight_ticks >= game.limit: earn("sky")
 	if game.rung == game.RUNGS.size() - 1: earn("boss")
 	if game.survival.active and game.survival.beaten() >= 5: earn("live")
@@ -157,9 +171,11 @@ func paint_toast(c: CanvasItem) -> void:
 func progress(id: String) -> String:
 	match id:
 		"arm": return "%d/10" % mini(throws, 10)
-		"herd": return "%d/5" % _ones(herd)
+		"herd": return "%d/6" % _ones(herd)
 		"live": return "%d/5" % mini(game.survival.best, 5)
-		"tour": return "%d/5" % _ones(tour)
+		"bend": return "%d/5" % _ones(bent)
+		"big": return "%d/5" % mini(game.hunt.best, 5)
+		"tour": return "%d/6" % _ones(tour)
 		"tale":
 			var stamps := 0
 			for d in 4: stamps += game.story.stamp_count(d)
@@ -169,7 +185,7 @@ func progress(id: String) -> String:
 # Counts the switched-on bits in a number.
 func _ones(bits: int) -> int:
 	var n := 0
-	for i in 8: n += (bits >> i) & 1
+	for i in 16: n += (bits >> i) & 1
 	return n
 
 # The Badges screen.
@@ -179,14 +195,14 @@ func paint(c: CanvasItem) -> void:
 	var note := "Fossil dino color unlocked! Press the color button on your dino." if got.size() >= game.skins.BADGES_FOR_FOSSIL else "Earn %d badges to unlock the Fossil dino color" % game.skins.BADGES_FOR_FOSSIL
 	game._text(c, note, Vector2(320, 53), 8, game.HOT, 1, game.font)
 	for i in LIST.size():
-		var r := Rect2(16 + (i % 3) * 206, 58 + int(i / 3.0) * 50, 196, 44)
+		var r := Rect2(16 + (i % 3) * 206, 58 + int(i / 3.0) * 37, 196, 34)
 		var on := got.has(LIST[i].id)
 		c.draw_rect(r, Color("3a2a52") if on else Color("241a34"))
 		if on: c.draw_rect(r, game.HOT, false, 2.0)
-		c.draw_texture(game.art.bone, r.position + Vector2(8, 8), Color.WHITE if on else Color(0.3, 0.25, 0.4))
-		game._text(c, LIST[i].name, r.position + Vector2(36, 20), 16, game.HOT if on else Color("b9a9cc"), 0)
-		game._text(c, LIST[i].how, r.position + Vector2(8, 37), 8, game.CREAM if on else Color("b9a9cc"), 0, game.font)
-		if not on: game._text(c, progress(LIST[i].id), r.position + Vector2(190, 37), 8, game.HOT, 2, game.font)
+		c.draw_texture(game.art.bone, r.position + Vector2(8, 4), Color.WHITE if on else Color(0.3, 0.25, 0.4))
+		game._text(c, LIST[i].name, r.position + Vector2(36, 16), 16, game.HOT if on else Color("b9a9cc"), 0)
+		game._text(c, LIST[i].how, r.position + Vector2(8, 29), 8, game.CREAM if on else Color("b9a9cc"), 0, game.font)
+		if not on: game._text(c, progress(LIST[i].id), r.position + Vector2(190, 29), 8, game.HOT, 2, game.font)
 	game._button(c, Rect2(24, 318, 120, 28), "Back", true)
 	game._text(c, "Rounds won %d  lost %d" % [won_total, lost_total], Vector2(616, 328), 16, game.CREAM, 2)
 	game._text(c, "Best win streak %d" % best_streak, Vector2(616, 348), 16, game.HOT, 2)

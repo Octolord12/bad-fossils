@@ -46,14 +46,19 @@ const METEORS_FROM := 27
 
 # name and art, then speed, jump, sinking and armor (lower armor means tougher) compared with
 # the Raptor, then the body's size: back, front, tall and width.
-## The five dinos. For example, the Triceratops is slower and sinks faster, but shrugs off more.
+## The six dinos. For example, the Triceratops is slower and sinks faster, but shrugs off more.
 const DINOS := [
 	{name = "Raptor", art = "raptor", speed = 1.0, jump = 1.0, sink = 1.0, armor = 1.0, back = 17, front = 21, tall = 25, width = 1.0},
 	{name = "Triceratops", art = "trike", speed = 0.86, jump = 0.92, sink = 1.2, armor = 0.78, back = 24, front = 32, tall = 30, width = 1.3},
 	{name = "T. Rex", art = "rex", speed = 0.9, jump = 0.9, sink = 1.25, armor = 0.85, power = 1.2, back = 24, front = 38, tall = 36, width = 1.3},
 	{name = "Ankylo", art = "ankylo", speed = 0.8, jump = 0.86, sink = 1.3, armor = 0.68, back = 34, front = 46, tall = 28, width = 1.35},
 	{name = "Ptero", art = "ptero", speed = 1.05, jump = 0.95, sink = 1.1, armor = 0.98, back = 18, front = 26, tall = 26, width = 0.95},
+	{name = "Spino", art = "spino", speed = 0.88, jump = 0.92, sink = 0.6, armor = 0.92, swim = 1.0, back = 24, front = 42, tall = 36, width = 1.25},
 ]
+## The Spinosaurus wades through tar at nearly full speed and sinks slowly. Its leap button
+## slaps up a wave that rolls along the ground, so jump over it. A platform's side stops it.
+const SPINO := 5
+const WAVE := {start = 20, time = 44, speed = 6.0, wide = 20.0, tall = 34.0, crack = 60, push = 5.0, stun = 20, sink = 0.14}
 ## The Pterodactyl flaps in mid-air and glides while jump is held. Every bone weighs it
 ## down: fewer flaps, weaker ones, a faster fall, and more presses to get out of the tar.
 const PTERO := 4
