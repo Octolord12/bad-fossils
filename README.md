@@ -2,7 +2,11 @@
 
 **[Play it in your browser](https://bad-fossils.vercel.app)**
 
+[![The Bad Dinos title screen, with two Parasaurolophus facing off under the asteroid](docs/title.png)](https://bad-fossils.vercel.app)
+
 Seven dinos (raptor, Triceratops, T. rex, Ankylosaurus, Pterodactyl, Spinosaurus and Parasaurolophus) fight over bones in a tar pit while an asteroid falls. Bones make you bigger and stronger, but big dinos sink faster. Heaviest dino when it lands wins.
+
+![The pick screen with all seven dinos and their leap moves](docs/dinos.png)
 
 - Fight the computer, climb the arcade ladder, survive wave after wave, play a friend on one keyboard, or play online with a room code and four things to shout at each other
 - Party: three to six friends on one keyboard, winner stays on, first to three wins
@@ -22,6 +26,21 @@ Seven dinos (raptor, Triceratops, T. rex, Ankylosaurus, Pterodactyl, Spinosaurus
 - The sky changes from round to round: dusk, a starry night, then dawn
 - Seven arenas, with random events: meteor shower, rising pit, low gravity, bone rain, stampede, gale and earthquake
 - Forty-eight badges, a records page and unlockable dino colors
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/honk.png" alt="A Parasaurolophus honking at a Spinosaurus"><br>The Parasaurolophus shoves rivals with a honk</td>
+    <td width="50%"><img src="docs/pack-hunt.png" alt="Two Triceratops facing a giant T. rex"><br>Pack hunt: two against one giant</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/egg-ball.png" alt="A Triceratops and a Pterodactyl with a big spotted egg between them"><br>Egg ball: knock the egg into the other goal</td>
+    <td width="50%"><img src="docs/badlands.png" alt="A twister full of bones between two dinos"><br>The Badlands, where a twister carries off the bones</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/survival.png" alt="Three mutation cards after clearing wave 22"><br>Survival: pick a mutation after every win</td>
+    <td width="50%"><img src="docs/after-hours.png" alt="A Parasaurolophus fighting a Triceratops skeleton at night"><br>After hours: fighting a museum skeleton</td>
+  </tr>
+</table>
 
 Made with Godot 4.8. In Godot, choose Import, pick `project.godot`, then press Play.
 
