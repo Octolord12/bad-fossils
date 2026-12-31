@@ -56,3 +56,5 @@ Time tracking: the Godot Super-Wakatime plugin (MIT) in `addons/` sends editing 
 ## Vercel
 
 Every push to `main` goes live. `vercel.json` and `build.sh` tell Vercel to download Godot 4.8 and export the browser version into `public/`.
+
+AI Usage: Claude did a lot of the testing for the game as well as wrote documentaiton such as the README. I built most of the game. 
