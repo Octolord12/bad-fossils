@@ -10,8 +10,8 @@ const PAUSE := 80              # ticks between a goal and the next kick-off
 const BACK := 120              # ticks a beaten dino sits out
 const RUSH := 1200             # ticks before the asteroid lands when the egg turns gold
 const HOME := [105.0, 535.0]
-const RETHINK := [22, 13, 7]   # ticks between computer decisions: easy, normal, hard
-const AIM := [0.35, 0.65, 0.92] # how often the computer takes a good shot
+const RETHINK := [22, 13, 7, 4] # ticks between computer decisions: easy, normal, hard, brutal
+const AIM := [0.35, 0.65, 0.92, 0.98] # how often the computer takes a good shot
 
 var game
 var goals := [0, 0]

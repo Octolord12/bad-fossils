@@ -33,6 +33,8 @@ var sel := 0                  # side being picked on the select screen
 
 # Everything that exists in the arena. Each list is filled and emptied as the round goes on.
 var fighters: Array[Fighter] = []
+var hour := 0                  # the time of day behind the arena (see maps.gd)
+var mood := 0                  # what the computer rival is like in this match
 var cpus := [Cpu.new(), Cpu.new(), Cpu.new(), Cpu.new()]   # the last two are for pack hunts and brawls
 var rocks := []               # {x, w, tex, breaks, fall, vy}
 var bones := []               # {p, v, age, from, wait, tar}
@@ -47,10 +49,20 @@ var finishing := 0   # ticks left of the slow-motion ending after a knockout
 const Replay := preload("res://scripts/replay.gd")
 const Ball := preload("res://scripts/ball.gd")
 var ball: Ball       # the egg ball match rule
+const Hat := preload("res://scripts/hat.gd")
+var hat: Hat         # the party hat match rule
+const Fuse := preload("res://scripts/fuse.gd")
+var fuse: Fuse       # the hot rock match rule
+const Shout := preload("res://scripts/shout.gd")
+var shout: Shout     # quick phrases in online games
 const Nest := preload("res://scripts/nest.gd")
 var nest: Nest       # eggs and the babies that hatch from them
 const Brawl := preload("res://scripts/brawl.gd")
 var brawl: Brawl     # the four-dino match rule
+const Twister := preload("res://scripts/twister.gd")
+const Monster := preload("res://scripts/monster.gd")
+var monster: Monster # what lives under the ice and in the river
+var twister: Twister # what blows through the Badlands
 const Hunt := preload("res://scripts/hunt.gd")
 var hunt: Hunt       # two against a giant
 var replay: Replay   # shows the winning hit again at the end of a match
@@ -77,6 +89,8 @@ var daily: Daily
 const Survival := preload("res://scripts/survival.gd")
 const Party := preload("res://scripts/party.gd")
 var party: Party     # three to six people taking turns
+const Deep := preload("res://scripts/deep.gd")
+var deep: Deep       # the Mosasaur, once you have beaten the ladder
 const Night := preload("res://scripts/night.gd")
 var night: Night     # museum skeletons that fight back
 var survival: Survival
@@ -84,6 +98,11 @@ const Badges := preload("res://scripts/badges.gd")
 var badges: Badges
 const Rules := preload("res://scripts/rules.gd")
 var rules: Rules
+const Settings := preload("res://scripts/settings.gd")
+var settings: Settings
+const Training := preload("res://scripts/training.gd")
+const Dark := preload("res://scripts/dark.gd")
+var training: Training     # no clock and no losing
 const Fossils := preload("res://scripts/fossils.gd")
 var fossils: Fossils
 const Dig := preload("res://scripts/dig.gd")
@@ -99,7 +118,8 @@ var phone := OS.has_feature("web_ios") or OS.has_feature("web_android") or (OS.h
 var upright := false            # a phone held upright
 var rung := -1                  # which arcade ladder fight, -1 when not on the ladder
 # Numbers for the arcade ladder, the boss, the golden bone and the random events.
-const RUNGS := [[0, 0], [1, 1], [3, 1], [2, 2], [2, 2]]   # [rival dino, how smart], the last is the boss
+const RUNGS := [0, 1, 1, 2, 2]   # how smart each ladder rival is, the last is the boss
+var climb := []                  # this ladder run: a [rival dino, arena] for every rung
 const BOSS_BONES := 6
 const GOLDEN_WORTH := 3
 const SHOWER := 0              # random events: one of these hits once a round
@@ -112,13 +132,25 @@ const QUAKE := 6              # the ground heaves and tosses dinos up
 const EVENT_WARN := 120        # ticks between the banner and the trouble
 const EVENT_LEN := 360
 const TIDE_RISE := 26.0        # how far up the pit comes, over the platforms
-const TIPS := [             # shown after the computer wins a round
-	"Sinking? Tap jump fast to burst out.",
-	"Dodge a heavy bite, then strike back.",
-	"Bigger dinos hit harder. Grab bones early.",
-	"The deeper you sink, the harder you hit.",
-	"Throwing costs a bone. You keep your last one.",
-]
+# Tips after the computer wins a round, sorted by what went wrong.
+const TIPS := {
+	tar = ["Sinking? Tap jump fast to burst out.", "Big dinos sink faster. Mind the gaps.", "Jumping out of the pit costs a bone."],
+	bones = ["Dodge a heavy bite, then strike back.", "On your last bone? Run, and eat one.", "The deeper you sink, the harder you hit."],
+	weight = ["Bigger dinos hit harder. Grab bones early.", "Roar pulls loose bones to you.", "Throwing costs a bone. You keep your last one."],
+	rock = ["Got the hot rock? Any hit passes it on.", "Keep away while they have the rock."],
+	hat = ["Any hit knocks the hat off."],
+}
+# How to get past each dino's own move. The raptor and the Ptero have to land first.
+const COUNTERS := ["Bite the raptor just after it lands.", "Jump over the Trike's charge.", "Jump when the T. rex stomps.", "Back off when the Ankylo winds up its tail.", "Bite the Ptero just after it lands.", "Jump over the Spino's wave.", "Dodge as the Para honks."]
+
+func _tip() -> String:
+	var n := badges.lost_total
+	var kind := "weight"
+	if fighters[0].state == "dead": kind = "tar" if fighters[0].lost_by == "tar" else "bones"
+	if fuse.on() and n % 2 == 0: kind = "rock"
+	elif hat.on(): kind = "hat"
+	elif kind == "bones" and n % 2 == 0: return COUNTERS[fighters[1].dino]
+	return TIPS[kind][int(n / 2.0) % TIPS[kind].size()]
 
 # Random numbers and everything needed to play online.
 var rng := RandomNumberGenerator.new()   # anything that changes the fight, so both online games agree
@@ -146,11 +178,19 @@ func _ready() -> void:
 	survival = Survival.new(self)
 	badges = Badges.new(self)
 	rules = Rules.new(self)
+	settings = Settings.new(self)
+	training = Training.new(self)
 	fossils = Fossils.new(self)
 	dig = Dig.new(self)
+	deep = Deep.new(self)
 	night = Night.new(self)
 	party = Party.new(self)
 	replay = Replay.new(self)
+	twister = Twister.new(self)
+	monster = Monster.new(self)
+	hat = Hat.new(self)
+	fuse = Fuse.new(self)
+	shout = Shout.new(self)
 	hunt = Hunt.new(self)
 	brawl = Brawl.new(self)
 	nest = Nest.new(self)
@@ -160,20 +200,23 @@ func _ready() -> void:
 	add_child(net)
 	net.started.connect(_room_ready)
 	net.failed.connect(_online_failed)
+	net.said.connect(shout.heard)
+	Input.joy_connection_changed.connect(_pad_changed)
 	# Turn off font smoothing so the pixel fonts stay sharp.
 	for f: FontFile in [font, bold]:
 		f.antialiasing = TextServer.FONT_ANTIALIASING_NONE
 		f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
 	# Load every picture once and keep it in "art" by name.
-	for n in ["sky_dusk", "sky_doom", "mountains", "jungle", "slab_a", "slab_b", "bone", "asteroid", "meteor", "raptor1", "raptor2", "trike1", "trike2", "rex1", "rex2", "ankylo1", "ankylo2", "ptero1", "ptero2", "spino1", "spino2", "raptor_bones", "trike_bones", "rex_bones", "ankylo_bones", "ptero_bones", "spino_bones"]:
+	for n in ["sky_dusk", "sky_doom", "mountains", "jungle", "slab_a", "slab_b", "bone", "asteroid", "meteor", "raptor1", "raptor2", "trike1", "trike2", "rex1", "rex2", "ankylo1", "ankylo2", "ptero1", "ptero2", "spino1", "spino2", "para1", "para2", "raptor_bones", "trike_bones", "rex_bones", "ankylo_bones", "ptero_bones", "spino_bones", "para_bones", "mosasaur"]:
 		art[n] = load("res://art/%s.png" % n)
 	# Layers are drawn from low z to high z: background, dinos, front effects, then the text on top.
 	world = Node2D.new()
 	add_child(world)
 	_layer(world, _paint_back, 0)
-	_layer(world, func(c): Maps.paint_still(c, self, map), 0, func(): return map)
+	_layer(world, func(c): Maps.paint_still(c, self, map), 0, func(): return map * 3 + hour)
 	_layer(world, _paint_mid, 0)
 	_layer(world, _paint_front, 20)
+	world.add_child(Dark.new(self))
 	_layer(self, _paint_hud, 50)
 	# On-screen buttons for phones.
 	touch = TouchPad.new()
@@ -193,7 +236,7 @@ var last_map := -1   # arena played last visit, -1 once it has been restored
 func _load_prefs() -> void:
 	var f := ConfigFile.new()
 	if f.load(PREFS) != OK: return
-	level = clampi(f.get_value("last", "level", 1), 0, 2)
+	level = clampi(f.get_value("last", "level", 1), 0, 3)
 	for i in 2:
 		picks[i] = clampi(f.get_value("last", "pick%d" % i, i), 0, Tuning.DINOS.size() - 1)
 	last_map = clampi(f.get_value("last", "map", -1), -1, Maps.LIST.size() - 1)
@@ -243,12 +286,40 @@ func start_match() -> void:
 	hits = [0, 0]
 	best_combo = [0, 0]
 	round_no = 1
-	if rung >= 0: map = Maps.LADDER[rung]
+	mood = _new_mood()
+	if rung >= 0 and climb.is_empty(): _new_climb()
+	if rung >= 0: map = climb[rung][1]
 	if story.active: map = int(story.mission().map)
 	if survival.active: map = survival.map
 	if hunt.active: map = hunt.arena()
+	if deep.active: map = 2
 	if night.active: map = int(dig.kept[night.who].map)
 	start_round()
+
+# The first few fights are against a plain rival. After that every match draws a temperament.
+func _new_mood() -> int:
+	if online or daily.active or story.active or tutorial.active or hunt.active or night.active or deep.active or not vs_cpu or rung == RUNGS.size() - 1: return Cpu.PLAIN
+	return randi() % Cpu.MOODS.size() if badges.won_total >= 3 else Cpu.PLAIN
+
+# Every round of a match, every wave and every ladder fight moves the day along.
+func _new_hour() -> int:
+	if map == 5 or daily.active or tutorial.active: return 0
+	return ((survival.wave if survival.active else (rung + 1 if rung >= 0 else (hunt.level if hunt.active else round_no))) - 1) % 3
+
+# What to say under the title of a plain round: the rule, or else what the rival is like.
+func _about_round() -> String:
+	if vs_cpu and not demo and rules.now == 0 and mood > 0: return Cpu.MOODS[mood]
+	return str(rules.LIST[rules.now].say)
+
+# Every ladder run meets other dinos in other arenas. The boss is always the giant T. Rex on the Volcano.
+func _new_climb() -> void:
+	var who := range(Tuning.DINOS.size()).filter(func(d): return d != picks[0])
+	var maps := range(Maps.LIST.size()).filter(func(m): return m != 1)
+	who.shuffle()
+	maps.shuffle()
+	climb = []
+	for i in RUNGS.size() - 1: climb.append([who[i], maps[i]])
+	climb.append([2, 1])
 
 # Resets the arena and creates two new dinos for the next round.
 func start_round() -> void:
@@ -263,14 +334,14 @@ func start_round() -> void:
 	bits_fx.clear()
 	_build_rocks()
 	# Create the dinos. i is 0 for the left one and 1 for the right one. A pack hunt has a third.
-	for i in (3 if hunt.active else 2):
+	for i in (3 if hunt.active or (deep.active and deep.pair) else 2):
 		var f := Fighter.new()
 		f.z_index = 10 + i
 		world.add_child(f)
 		# The last ladder fight is a boss: bigger, redder and starting with more bones.
 		var boss := i == 1 and rung == RUNGS.size() - 1
-		f.dino = hunt.who(i) if hunt.active else picks[i]
-		if i == 1 and rung >= 0: f.dino = RUNGS[rung][0]
+		f.dino = hunt.who(i) if hunt.active else picks[mini(i, 1)]
+		if i == 1 and rung >= 0: f.dino = climb[rung][0]
 		if i == 1 and night.active: f.dino = night.who
 		if party.active: f.dino = party.who[party.up[i]]
 		f.giant = boss
@@ -283,13 +354,16 @@ func start_round() -> void:
 		fighters.append(f)
 		cpus[i] = Cpu.new()
 		cpus[i].level = level
-		if rung >= 0: cpus[i].level = RUNGS[rung][1]
+		if i == 1: cpus[i].mood = mood
+		if rung >= 0: cpus[i].level = RUNGS[rung]
 	# Tell each dino who its opponent is.
 	fighters[0].foe = fighters[1]
 	fighters[1].foe = fighters[0]
 	# Drop the first bone and set the timers for this round.
 	drop_bone(Vector2(320, 40), Vector2.ZERO, -1)
 	fight_ticks = 0
+	hour = _new_hour()
+	monster.reset()
 	next_bone = 420
 	golden_at = rng.randi_range(12, 32) * 60
 	event = rng.randi_range(SHOWER, QUAKE)
@@ -309,18 +383,21 @@ func start_round() -> void:
 	if survival.active: survival.apply()
 	if hunt.active: hunt.apply()
 	if night.active: night.apply()
+	if deep.active: deep.apply()
+	settings.apply()
 	rules.apply()
 	nest.apply()
 	replay.clear()
 	set_mode("intro")
 	Sfx.tempo(1.0)
-	Sfx.music(true, Sfx.ARENAS[map])
+	Sfx.music(true, Sfx.BOSS if deep.active or (survival.active and survival.giant()) else Sfx.ARENAS[map])
 
 # Switches screen (menu, intro, fight, result and so on) and restarts that screen's clock.
 func set_mode(m: String) -> void:
 	mode = m
 	clock = 0
 	pick = 0
+	if m == "result": words.clear()     # nothing may float over the result card
 	if not m in ["intro", "fight", "impact", "replay", "result"]: Sfx.music(true, Sfx.QUIET)
 
 # ---------------------------------------------------------------- the tick
@@ -331,16 +408,20 @@ func _physics_process(_d: float) -> void:
 	if not online or mode in ["lobby", "select", "map"]: clock += 1
 	net.poll()
 	# Show touch buttons only during a fight, and pause a phone that is held upright.
-	touch.visible = touch.seen and (vs_cpu or online) and mode in ["intro", "fight"] and not leaving
+	touch.visible = touch.seen and kept.is_empty() and (vs_cpu or online) and mode in ["intro", "fight"] and not leaving
 	var win := DisplayServer.window_get_size()
 	upright = phone and win.y > win.x
 	if upright:
 		touch.visible = false
 		if mode in ["fight", "intro"] and not online: _pause()
 	# Screen shake fades out a little every tick.
+	if shake > felt + 2.0 and not demo and mode != "replay": Pad.buzz(minf(1.0, shake / 20.0) * settings.shake())
 	shake = maxf(0.0, shake * 0.86 - 0.05)
-	world.position = Vector2(randf_range(-shake, shake), randf_range(-shake, shake)).round() if mode != "paused" else Vector2.ZERO
-	if mode == "paused": return
+	felt = shake
+	var far := shake * settings.shake()
+	world.position = Vector2(randf_range(-far, far), randf_range(-far, far)).round() if mode != "paused" else Vector2.ZERO
+	_step_show()
+	if mode in ["paused", "settings"]: return
 	# Online games only move when both players' buttons have arrived (see net.gd).
 	if online:
 		if mode == "select":
@@ -348,6 +429,41 @@ func _physics_process(_d: float) -> void:
 		elif mode not in ["lobby", "map"]: _online_step()
 		return
 	_step_mode([])
+
+## Leave the title alone for a while and two computers fight on it, until someone presses a button.
+const SHOW_AFTER := 40 * 60
+var idle := 0
+var felt := 0.0     # last tick's shake, to tell when a new hit lands
+var kept := {}     # what the menu goes back to afterwards. Empty when no show is on.
+
+func _step_show() -> void:
+	idle = idle + 1 if mode == "menu" and not demo else 0
+	if idle > SHOW_AFTER: _start_show()
+	elif not kept.is_empty() and mode == "result" and clock > 200: _end_show()
+
+func _start_show() -> void:
+	kept = {picks = picks.duplicate(), rung = rung, vs_cpu = vs_cpu, choice = rules.choice, level = level}
+	idle = 0
+	demo = true
+	vs_cpu = true
+	rung = -1
+	level = 2
+	rules.choice = [0, 0, Rules.HAT, Rules.FUSE].pick_random()
+	var who := range(Tuning.DINOS.size())
+	who.shuffle()
+	picks = [who[0], who[1]]
+	map = randi() % Maps.LIST.size()
+	start_match()
+
+func _end_show() -> void:
+	picks = kept.picks
+	rung = kept.rung
+	vs_cpu = kept.vs_cpu
+	rules.choice = kept.choice
+	level = kept.level
+	kept = {}
+	demo = false
+	_to_menu()
 
 ## One tick of the match. given holds both players' buttons when playing online.
 func _step_mode(given: Array) -> void:
@@ -379,7 +495,7 @@ func _step_mode(given: Array) -> void:
 			for f in fighters:
 				if f.state == "dead": f.step(0)
 				else:
-					if (f.id == winner and not brawl.on()) or (brawl.on() and f.id == brawl.champion) or (hunt.active and f.id == 2 and winner == 0):   # the winner roars over and over
+					if (f.id == winner and not brawl.on()) or (brawl.on() and f.id == brawl.champion) or ((hunt.active or deep.active) and f.id == 2 and winner == 0):   # the winner roars over and over
 						f.state = "roar"
 						f.t = 16 + clock % 15
 					f._animate(0)
@@ -406,8 +522,9 @@ func _fight_tick(given: Array) -> void:
 	for i in fighters.size():
 		var bits: int
 		if not given.is_empty(): bits = given[i]
-		elif fighters[i].friend or (i == 1 and tutorial.active): bits = 0
+		elif fighters[i].friend or (i == 1 and (tutorial.active or (training.on() and training.still and vs_cpu))): bits = 0
 		elif hunt.active: bits = hunt.buttons(i)
+		elif deep.active and deep.pair: bits = deep.buttons(i)
 		elif ball.on() and (demo or (i == 1 and vs_cpu)): bits = ball.think(fighters[i])
 		elif demo or (i == 1 and vs_cpu) or i > 1: bits = cpus[i].think(fighters[i], fighters[i].foe, self)
 		else:
@@ -422,6 +539,8 @@ func _fight_tick(given: Array) -> void:
 	_step_bones()
 	_step_meteors()
 	_step_geysers()
+	twister.tick()
+	monster.tick()
 	_step_stampede()
 	_step_wind()
 	_step_quake()
@@ -455,6 +574,12 @@ func _fight_tick(given: Array) -> void:
 	if ball.on():
 		ball.tick()
 		return
+	if hat.on() and hat.tick(): return
+	if fuse.on(): fuse.tick()
+	if training.on():
+		training.tick()
+		return
+	if deep.active and deep.tick(): return
 	if night.active and night.tick(): return     # it is about to get up again
 	# Normal rules: a dead dino loses.
 	var dead := [fighters[0].state == "dead", fighters[1].state == "dead"]
@@ -482,6 +607,7 @@ func _end_round() -> void:
 	if survival.active: survival.finish(winner == 0)
 	if hunt.active: hunt.finish(winner == 0)
 	if night.active: night.finish(winner == 0)
+	if deep.active: deep.finish(winner == 0)
 	if party.active: party.finish(winner)
 	badges.finish(winner == 0)
 	badges.ladder(winner == 0)
@@ -494,7 +620,7 @@ func _end_round() -> void:
 ## Ladder fights are a single round.
 func needed() -> int:
 	if story.active: return story.rounds()
-	return 1 if rung >= 0 or daily.active or survival.active or hunt.active or night.active or party.active or brawl.on() or ball.on() else Tuning.ROUNDS_TO_WIN
+	return 1 if rung >= 0 or daily.active or survival.active or hunt.active or night.active or deep.active or party.active or brawl.on() or ball.on() else (Tuning.ROUNDS_TO_WIN if online else settings.rounds)
 
 # True once someone has that many wins.
 func match_over() -> bool:
@@ -599,6 +725,7 @@ func _step_bones() -> void:
 		if daily.active and daily.twist == 0: golden_at += 600
 	# Simple physics: fall, bounce off the side walls, settle, and slowly sink if left in the pit.
 	for b in bones:
+		if b.has("held"): continue     # up in the twister
 		b.age += 1
 		var ground := floor_at(b.p.x) - 6.0
 		if b.p.y < ground or b.v.y < 0:
@@ -617,7 +744,8 @@ func _step_bones() -> void:
 	if mode != "fight": return
 	# Pickups: a dino touching a bone eats it. If both touch it, the closer one gets it.
 	for b in bones:
-		var takers := fighters.filter(func(f: Fighter): return not ((tutorial.active or hunt.active) and f.id == 1) and not rules.full(f) and f.state != "dead" and b.age > (44 if b.from == f.id else 18) and f.hurtbox().grow(5.0 + float(f.kind().get("grab", 0.0))).has_point(b.p) and f.state != "stun")
+		if b.has("held"): continue
+		var takers := fighters.filter(func(d: Fighter): return not ((tutorial.active or hunt.active or deep.active) and d.id == 1) and not rules.full(d) and d.state != "dead" and b.age > (44 if b.from == d.id else 18) and d.hurtbox().grow(5.0 + float(d.kind().get("grab", 0.0))).has_point(b.p) and d.state != "stun")
 		if takers.is_empty(): continue
 		var f: Fighter = takers[0]
 		if takers.size() > 1 and absf(takers[1].position.x - b.p.x) < absf(f.position.x - b.p.x): f = takers[1]
@@ -667,6 +795,7 @@ func _step_thrown() -> void:
 			foe.take_hit(Tuning.THROW, dir, b.power)
 			if story.active and b.who.id == 0: story.hits += 1
 			if b.who.id == 0: badges.threw()
+			if b.who.id == 0 and b.has("sent_back"): badges.earn("sender")
 			if tutorial.active and b.who.id == 0: tutorial.threw()
 		# It hit a wall or the ground: it becomes a loose bone.
 		elif b.p.x < 24 or b.p.x > 616 or b.p.y >= floor_at(b.p.x) - 6:
@@ -679,11 +808,22 @@ func _step_thrown() -> void:
 func throw_incoming(f: Fighter) -> bool:
 	return thrown.any(func(b): return b.who != f and absf(b.p.x - f.position.x) < 120)
 
+# A honk sends the other side's thrown bones back the way they came.
+func blow_back(f: Fighter) -> void:
+	for b in thrown:
+		if b.who != f and b.v.x * f.face < 0 and absf(b.p.x - f.wave_x) < 20.0:
+			b.who = f
+			b.sent_back = true
+			b.v = Vector2(-b.v.x, minf(b.v.y, -1.0))
+			b.power = f.power()
+			say(f, "Return to sender!")
+
 # The roar: drags nearby bones toward a dino.
 func pull_bones(f: Fighter, radius: float) -> void:
 	for b in bones:
 		var d: float = f.position.x - b.p.x
 		if absf(d) < radius:
+			if b.has("held"): twister.let_go(b, Vector2(signf(d) * 3.0, -2.0))     # a roar pulls it out of the twister
 			b.p.x += signf(d) * minf(absf(d), 5.0)
 			b.tar = maxf(0.0, b.tar - 0.01)
 
@@ -691,9 +831,9 @@ func pull_bones(f: Fighter, radius: float) -> void:
 func nearest_bone(x: float) -> float:
 	var best := -1.0
 	for b in bones:
-		if b.has("gold") and b.tar < 0.8: return b.p.x     # worth crossing the arena for
+		if b.has("gold") and b.tar < 0.8 and not b.has("held"): return b.p.x     # worth crossing the arena for
 	for b in bones:
-		if b.tar < 0.8 and (best < 0 or absf(b.p.x - x) < absf(best - x)): best = b.p.x
+		if b.tar < 0.8 and not b.has("held") and (best < 0 or absf(b.p.x - x) < absf(best - x)): best = b.p.x
 	return best
 
 # ---------------------------------------------------------------- meteors
@@ -724,7 +864,7 @@ func _step_meteors() -> void:
 			for i in 18: _fx(Vector2(m.x, m.y), Vector2(randf_range(-4, 4), randf_range(-6, 0)), [HOT, Color("e8602c"), CREAM][i % 3], 4)
 			for f in fighters:
 				if f.safe == 0 and f.state != "dead" and f.hurtbox().grow(12).has_point(Vector2(m.x, minf(m.y, f.position.y - 4))):
-					f.take_hit({crack = 100, push = 5.0, stun = 24}, 1 if f.position.x > m.x else -1, 1.0)
+					f.take_hit({crack = 100, push = 5.0, stun = 24, sky = true}, 1 if f.position.x > m.x else -1, 1.0)
 	meteors = meteors.filter(func(m): return m.wait >= 0)
 
 # True if a meteor is about to land near x.
@@ -862,7 +1002,7 @@ func splash(x: float, n: int) -> void:
 
 # Floats a short word above a dino, such as "Apex!".
 func say(f: Fighter, text: String) -> void:
-	words.append({who = f, text = text, age = 0})
+	if mode != "result": words.append({who = f, text = text, age = 0})
 
 # Moves particles and removes the old ones.
 func _step_fx() -> void:
@@ -881,7 +1021,7 @@ func _step_words() -> void:
 
 # How close the end is, from 0 to 1. It drives the red sky and the size of the asteroid.
 func doom() -> float:
-	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily", "badges", "dig"] or (mode == "paused" and fighters.is_empty()): return 0.42
+	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily", "badges", "dig"] or (mode in ["paused", "settings"] and fighters.is_empty()): return 0.42
 	if mode in StoryMode.SCREENS: return 0.15 + story.m / 60.0
 	if story.active:     # the sky gets worse as the story goes on
 		if story.mission().goal != "sink": return clampf(story.m / 50.0 + 0.2 * fight_ticks / limit, 0, 1)
@@ -898,7 +1038,7 @@ func _paint_back(c: CanvasItem) -> void:
 	if mode == "impact":
 		s = lerpf(5.2, 16.0, minf(1.0, clock / 22.0))
 		at.y += clock * 5
-	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily", "badges"] or mode in ["story_pick", "story_list", "museum"]:
+	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily", "badges"] or (mode == "settings" and fighters.is_empty()) or mode in ["story_pick", "story_list", "museum"]:
 		s = 2.2
 		at = Vector2(548, 84)
 	for i in 5:
@@ -917,11 +1057,11 @@ func _paint_mid(c: CanvasItem) -> void:
 		if r.fall > 70: continue
 		var shiver := 0.0
 		var left: int = r.breaks - fight_ticks
-		if mode == "fight" and r.fall == 0.0 and left < 150: shiver = 2.0 if int(ticks / 3) % 2 else 0.0
-		Maps.paint_rock(c, self, map, r, r.x + shiver, ROCK_Y - 2 + r.fall, left)
+		if mode == "fight" and r.fall == 0.0 and (left < 150 or deep.shaking(r)): shiver = 2.0 if int(ticks / 3.0) % 2 else 0.0
+		Maps.paint_rock(c, self, map, r, r.x + shiver, ROCK_Y - 2 + r.fall + deep.lift(r), left)
 	Maps.finish_rocks(c)
 	for m in meteors:
-		if int(ticks / 5) % 2 or m.wait < 20:
+		if int(ticks / 5.0) % 2 or m.wait < 20:
 			var y := floor_at(m.x)
 			c.draw_rect(Rect2(m.x - 18, y - 2, 36, 4), Color("ff5a36"))
 			c.draw_rect(Rect2(m.x - 2, y - 22, 4, 12), Color("ff5a36"))
@@ -929,12 +1069,13 @@ func _paint_mid(c: CanvasItem) -> void:
 
 # Draws everything in front of the dinos: bones, meteors, the pit, particles and warnings.
 func _paint_front(c: CanvasItem) -> void:
+	twister.paint(c)
 	# Loose bones bob, glow, and blink when nearly swallowed.
 	var seen := []
 	for b in bones:
 		var bob := roundf(sin(ticks * 0.12 + b.spin) * 2) if b.v == Vector2.ZERO else 0.0
 		var p := Vector2(b.p.x, b.p.y + bob + b.tar * 16).round()
-		if b.tar > 0.65 and int(ticks / 4) % 2: continue
+		if b.tar > 0.65 and int(ticks / 4.0) % 2: continue
 		if flooded() and b.tar == 0.0: p.y = minf(p.y, surface() - 8)     # bones float
 		seen.append([b, p])
 	for one in seen:     # all the glows first, so they go to the graphics chip together
@@ -954,15 +1095,20 @@ func _paint_front(c: CanvasItem) -> void:
 				c.draw_rect(Rect2((one[1] + Vector2(cos(a), sin(a)) * 27).round(), Vector2(3, 3)), CREAM)
 	nest.paint(c)
 	if ball.on(): ball.paint(c)
+	if hat.on() and mode != "result": hat.paint(c)
+	if fuse.on() and mode != "result": fuse.paint(c)
 	for b in thrown:
-		c.draw_set_transform(b.p.round(), int(b.spin / 3) % 4 * PI / 2)
+		c.draw_set_transform(b.p.round(), int(b.spin / 3.0) % 4 * PI / 2)
 		c.draw_texture_rect(art.bone, Rect2(-20, -12, 40, 24), false)
 		c.draw_set_transform(Vector2.ZERO)
 	for m in meteors:
 		if m.wait == 0:
 			c.draw_texture_rect(art.meteor, Rect2(m.x + (TAR_Y - m.y) * 0.25 - 14, m.y - 14, 28, 28), false)
 	# The pit covers anything that has sunk below the surface.
+	monster.paint(c)
 	Maps.paint_pit(c, self, map, surface())
+	monster.paint_over(c)
+	deep.paint(c)
 	fossils.paint(c)
 	if arena().get("geysers", false): Maps.paint_geysers(c, self, surface())
 	if event_on(STAMPEDE): _paint_stampede(c)
@@ -981,10 +1127,14 @@ func _paint_front(c: CanvasItem) -> void:
 			var pips: String = "O".repeat(f.mash) + "-".repeat(f.mash_needed() - f.mash)
 			_text(c, "MASH JUMP!", Vector2(f.position.x, 316), 16, HOT, 1)
 			_text(c, pips, Vector2(f.position.x, 334), 16, CREAM, 1)
-		elif f.state != "dead" and f.in_tar() and f.sink > 0.45 and int(ticks / 6) % 2 and mode == "fight":
+		elif f.state != "dead" and f.in_tar() and f.sink > 0.45 and int(ticks / 6.0) % 2 and mode == "fight":
 			_text(c, "Jump!", Vector2(f.position.x, 334), 16, HOT, 1)
-	for w in words:
-		_text(c, w.text, Vector2(w.who.position.x, w.who.position.y - 27 * w.who.px() - 16 - w.age * 0.3), 16, HOT, 1)
+	for i in words.size():
+		var w: Dictionary = words[i]
+		var up: float = w.age * 0.3
+		for k in range(i + 1, words.size()):     # an older shout makes room for the newer ones below it
+			if words[k].who == w.who: up = maxf(up, words[k].age * 0.3 + 18.0 * (words.size() - i - 1))
+		_text(c, w.text, Vector2(w.who.position.x, w.who.position.y - 27 * w.who.px() - 16 - up), 16, HOT, 1)
 
 ## Covers everything on a phone held upright, where the game is too small to play.
 func _paint_turn(c: CanvasItem) -> void:
@@ -997,7 +1147,7 @@ func _paint_turn(c: CanvasItem) -> void:
 ## align: 0 left, 1 center, 2 right
 func _text(c: CanvasItem, s: String, p: Vector2, fs: int, col := CREAM, align := 0, f: Font = null) -> void:
 	if f == null: f = bold
-	var w := f.get_string_size(s, 0, -1, fs).x
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	if align == 1: p.x -= w / 2
 	elif align == 2: p.x -= w
 	p = p.round()
@@ -1005,13 +1155,13 @@ func _text(c: CanvasItem, s: String, p: Vector2, fs: int, col := CREAM, align :=
 	if holding:
 		held.append([f, fs, p, s, col, true])
 		return
-	c.draw_string_outline(f, p, s, 0, -1, fs, 4 if fs <= 16 else 8, DARK)
-	c.draw_string(f, p, s, 0, -1, fs, col)
+	c.draw_string_outline(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4 if fs <= 16 else 8, DARK)
+	c.draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 ## A line of plain text, as big as fits. Small letters are hard to read in a small window, so
 ## size 8 is only for lines that are too long for the room they have.
 func _line(c: CanvasItem, s: String, p: Vector2, col := CREAM, align := 1, room := 620.0) -> void:
-	_text(c, s, p, 16 if font.get_string_size(s, 0, -1, 16).x <= room else 8, col, align, font)
+	_text(c, s, p, 16 if font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x <= room else 8, col, align, font)
 
 # While the top layer is painted, its words are held back and then drawn together, sorted by font
 # and size. Each font and size is one picture for the graphics chip, so sorting saves it a lot of
@@ -1027,17 +1177,18 @@ func _flush(c: CanvasItem) -> void:
 	for pile in piles.values():
 		for t in pile:
 			if t.size() > 6: c.draw_multiline_string_outline(t[0], t[2], t[3], t[7], t[6], t[1], -1, 4, DARK)
-			elif t[5]: c.draw_string_outline(t[0], t[2], t[3], 0, -1, t[1], 4 if t[1] <= 16 else 8, DARK)
+			elif t[5]: c.draw_string_outline(t[0], t[2], t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, t[1], 4 if t[1] <= 16 else 8, DARK)
 	for pile in piles.values():
 		for t in pile:
 			if t.size() > 6: c.draw_multiline_string(t[0], t[2], t[3], t[7], t[6], t[1], -1, t[4])
-			else: c.draw_string(t[0], t[2], t[3], 0, -1, t[1], t[4])
+			else: c.draw_string(t[0], t[2], t[3], HORIZONTAL_ALIGNMENT_LEFT, -1, t[1], t[4])
 
 # Draws the top layer.
 func _paint_hud(c: CanvasItem) -> void:
 	holding = mode != "dig"
 	_paint_top(c)
 	_flush(c)
+	if shout.open(): shout.paint(c)
 
 # What is on the top layer: menus, or the in-fight score, timer and messages.
 func _paint_top(c: CanvasItem) -> void:
@@ -1049,31 +1200,37 @@ func _paint_top(c: CanvasItem) -> void:
 		story.paint(c)
 		return
 	# On a menu screen there is nothing else to show.
-	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily", "badges"] or fighters.is_empty():
+	if mode in ["menu", "play", "help", "select", "map", "lobby", "daily", "badges", "settings"] or fighters.is_empty():
 		_paint_menu(c)
 		return
 	if mode == "replay":
 		replay.paint(c)
 		return
 	# A big shout over the slow-motion ending.
-	if finishing > 0: _text(c, "K.O.!" if not ball.on() else "Goal!", Vector2(320, 140), 48, CREAM, 1)
+	if finishing > 0: _text(c, "Goal!" if ball.on() else ("Party!" if hat.on() and hat.worn.max() >= Hat.GOAL else "K.O.!"), Vector2(320, 140), 48, CREAM, 1)
 	# Each player's name, bones, crack bar, size and round wins.
 	if brawl.on(): brawl.paint_hud(c)
 	var bone_at := []      # drawn after the bars, so all of them go in one batch
 	for i in (0 if brawl.on() else fighters.size()):
+		if i == 2 and mode == "result": continue     # the result panel sits there
 		var f := fighters[i]
 		var right := i == 1
 		var dy := 74 if i == 2 else 0     # a hunting partner goes under player 1
 		var team: Color = TEAM[i] if i < 2 else Color("b9a2ff")
 		var label: String = ("Computer" if demo else "Player 1") if i == 0 else ("Boss" if rung == RUNGS.size() - 1 else ("Computer" if vs_cpu else "Player 2"))
 		if online: label = "You" if i == net.side else "Rival"
+		if not kept.is_empty(): label = card_name(f.dino)
 		if story.active: label = story.Data.NAMES[f.dino]
 		if tutorial.active: label = "You" if i == 0 else "Practice"
+		if deep.active: label = "Mosasaur" if right else ("Player 2" if i == 2 else label)
 		if night.active and right: label = StoryMode.Data.NAMES[night.who]
 		if party.active: label = "Player %d" % (party.fought[i] + 1)
 		if hunt.active: label = hunt.giant_name() if right else ("Player 2" if hunt.partner_is_person and i == 2 else ("Partner" if i == 2 else "Player 1"))
 		var x := 628.0 if right else 12.0
 		_text(c, label, Vector2(x, 20 + dy), 16, team, 2 if right else 0)
+		if (hunt.active or (deep.active and deep.pair)) and not right and f.state == "dead" and mode in ["fight", "paused"] and finishing == 0:
+			hunt.paint_down(c, i, Vector2(12, 42 + dy))
+			continue
 		# Two rows of bones is all that fits, so a huge pile gets a number too.
 		if f.bones > 20: _text(c, "x%d" % f.bones, Vector2(236 if not right else 404, 46 + dy), 16, HOT, 2 if right else 0)
 		for b in mini(f.bones, 20):
@@ -1081,9 +1238,6 @@ func _paint_top(c: CanvasItem) -> void:
 			if right: at.x = 640 - at.x - 20
 			bone_at.append(at)
 		# Crack bar: when it fills, a bone pops off.
-		if hunt.active and not right and f.state == "dead" and finishing == 0:
-			hunt.paint_down(c, i, Vector2(12, 42 + dy))
-			continue
 		var bar := Rect2(12, (42 if f.bones <= 10 else 56) + dy, 120, 6)
 		if right: bar.position.x = 640 - 132
 		c.draw_rect(bar.grow(2), DARK)
@@ -1091,17 +1245,19 @@ func _paint_top(c: CanvasItem) -> void:
 		fill.size.x = roundf(bar.size.x * minf(1.0, f.crack / 100.0) / 2) * 2
 		if right: fill.position.x = bar.end.x - fill.size.x
 		c.draw_rect(fill, Color("ff5a36") if f.crack > 60 else HOT)
-		_line(c, Tuning.SIZE_NAME[f.size], Vector2(x, bar.end.y + 17), CREAM, 2 if right else 0)
+		if mode != "result" and not (deep.active and right): _line(c, Tuning.SIZE_NAME[f.size], Vector2(x, bar.end.y + 17), CREAM, 2 if right else 0)
 		# Down to the last bone: flash a warning.
 		if f.bones == 1 and mode == "fight" and int(ticks / 10.0) % 2 == 0: _text(c, "Last bone!", Vector2(x, bar.end.y + 35), 16, Color("ff5a36"), 2 if right else 0)
-		for w in (0 if tutorial.active or hunt.active else (Ball.GOALS if ball.on() else needed())):
+		for w in (0 if tutorial.active or hunt.active or deep.active or training.on() else (Ball.GOALS if ball.on() else needed())):
 			var px := 278 - w * 16 if not right else 354 + w * 16
 			c.draw_rect(Rect2(px - 2, 10, 12, 12), DARK)
 			c.draw_rect(Rect2(px, 12, 8, 8), TEAM[i] if (ball.goals[i] if ball.on() else wins[i]) > w else Color("5b4a6e"))
 	for at in bone_at: c.draw_texture(art.bone, at)
 	# The countdown clock.
 	var left := maxi(0, ceili((limit - fight_ticks) / 60.0))
-	if not tutorial.active: _text(c, str(left), Vector2(320, 34), 32, HOT if left > 10 or int(ticks / 8) % 2 else Color("ff5a36"), 1)
+	if hat.on() and mode in ["fight", "paused"]: hat.paint_score(c)
+	if training.on(): training.paint(c)
+	elif not tutorial.active: _text(c, str(left), Vector2(320, 34), 32, HOT if left > 10 or int(ticks / 8.0) % 2 else Color("ff5a36"), 1)
 	if story.active and mode in ["intro", "fight"]:
 		_line(c, story.progress(), Vector2(320, 54 if not touch.seen else 78), CREAM, 1, 380.0)
 	_flush(c)     # what follows may cover the words so far
@@ -1118,9 +1274,13 @@ func _paint_top(c: CanvasItem) -> void:
 			if survival.active: head = "Wave %d" % survival.wave
 			if hunt.active: head = "Hunt %d" % hunt.level
 			if night.active: head = "After hours"
+			if deep.active: head = "The deep"
+			if training.on(): head = "Training"
 			if party.active: head = "%d vs %d" % [party.up[0] + 1, party.up[1] + 1]
+			c.draw_rect(Rect2(0, 106, 640, 106) if fighters.size() != 3 else Rect2(140, 106, 360, 106), Color(0.11, 0.06, 0.15, 0.55))     # so the words stand out from a big dino
 			_text(c, head, Vector2(320, 150), 32 if story.active else 48, CREAM, 1)
-			_text(c, story.goal_text(story.m) if story.active else ("Learn every move" if tutorial.active else (str(daily.TWISTS[daily.twist].say) if daily.active else (hunt.giant_name() + (". Fight together!") if hunt.active else ("%s climbs down" % StoryMode.Data.NAMES[night.who] if night.active else ("First to %d. Winner stays on" % Party.GOAL if party.active else str(rules.LIST[rules.now].say)))))), Vector2(320, 180), 16, HOT, 1)
+			_text(c, story.goal_text(story.m) if story.active else ("Learn every move" if tutorial.active else (str(daily.TWISTS[daily.twist].say) if daily.active else (hunt.giant_name() + (". Fight together!") if hunt.active else ("%s climbs down" % StoryMode.Data.NAMES[night.who] if night.active else ("First to %d. Winner stays on" % Party.GOAL if party.active else ("Bite it when it comes up" if deep.active else (survival.say() if survival.active and survival.giant() else _about_round()))))))), Vector2(320, 180), 16, HOT, 1)
+			if online and round_no == 1: shout.paint_hint(c)
 			if not (story.active or tutorial.active): _text(c, Maps.LIST[map].name, Vector2(320, 204), 16, CREAM, 1)
 		"fight":
 			if tutorial.active: tutorial.paint(c)
@@ -1144,12 +1304,12 @@ func _paint_top(c: CanvasItem) -> void:
 				c.draw_rect(Rect2(0, 100, 640, 128), Color(0.11, 0.06, 0.15, 0.85))
 				_text(c, "You're ready!", Vector2(320, 142), 32, TEAM[0], 1)
 				_text(c, "Eat bones. Get huge. Don't sink.", Vector2(320, 166), 16, HOT, 1)
-				_buttons(c, ["Story mode", "Menu"], 200, true)
+				_buttons(c, ["Story mode", "Training", "Menu"], 200, true)
 				return
 			if story.active:
 				c.draw_rect(Rect2(0, 92, 640, 152), Color(0.11, 0.06, 0.15, 0.85))
 				_text(c, ("Round won" if story.won else "Round lost") if story.series_on() else ("Mission complete" if story.won else "Not this time"), Vector2(320, 130), 32, TEAM[0] if story.won else HOT, 1)
-				_text(c, reason, Vector2(320, 156), 16 if reason.length() < 44 else 8, CREAM, 1, bold if reason.length() < 44 else font)
+				_text(c, reason, Vector2(320, 156), 16, CREAM, 1, bold if bold.get_string_size(reason, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x < 620.0 else font)
 				if story.series_on(): _line(c, "Rounds %d - %d" % [story.tally[0], story.tally[1]], Vector2(320, 180), HOT)
 				elif story.won: _line(c, ("New color unlocked!" if story.unlocked else "Stamp earned!") if story.stamped else "No stamp: " + story.stamp_text(story.m), Vector2(320, 180), HOT)
 				_buttons(c, story.result_items(), 214, true)
@@ -1171,11 +1331,15 @@ func _paint_top(c: CanvasItem) -> void:
 			if brawl.on():
 				brawl.paint_result(c)
 				return
+			if winner == 0 and (hunt.active or deep.active or daily.active): _paint_bone_rain(c)
 			if hunt.active:
 				hunt.paint_result(c)
 				return
 			if night.active:
 				night.paint_result(c)
+				return
+			if deep.active:
+				deep.paint_result(c)
 				return
 			if party.active:
 				party.paint_result(c)
@@ -1190,11 +1354,14 @@ func _paint_top(c: CanvasItem) -> void:
 					_line(c, "Copied! Paste it to a friend." if daily.copied else note, Vector2(320, 178), HOT)
 				_buttons(c, ["Copy result", "Try again", "Menu"] if won else ["Try again", "Menu"], 214, true)
 				return
+			if not kept.is_empty():
+				c.draw_rect(Rect2(0, 100, 640, 86), Color(0.11, 0.06, 0.15, 0.82))
+				_text(c, "Nobody wins" if winner < 0 else card_name(picks[winner]) + " wins!", Vector2(320, 142), 32, CREAM if winner < 0 else TEAM[winner], 1)
+				_text(c, reason, Vector2(320, 166), 16, HOT, 1)
+				return
 			# Whoever wins the whole match gets a shower of bones.
 			if match_over() and winner >= 0 and not (vs_cpu and winner == 1):
-				for i in 28:
-					var at := Vector2((i * 97) % 640, fposmod(i * 53.0 + ticks * (1.4 + (i % 3) * 0.5), 390.0) - 24.0)
-					c.draw_texture(art.bone, at, Color(1.0, 0.95, 0.8, 0.9))
+				_paint_bone_rain(c)
 			c.draw_rect(Rect2(0, 100, 640, 128), Color(0.11, 0.06, 0.15, 0.82))
 			_text(c, head, Vector2(320, 142), 32, CREAM if winner < 0 else TEAM[winner], 1)
 			_text(c, reason, Vector2(320, 166), 16, HOT, 1)
@@ -1204,7 +1371,7 @@ func _paint_top(c: CanvasItem) -> void:
 			elif winner == 0 and badges.counting() and badges.streak >= 3:
 				_line(c, "%d rounds won in a row" % badges.streak, Vector2(320, 222), CREAM)
 			if winner == 1 and vs_cpu and not online:
-				_line(c, "Tip: " + TIPS[badges.lost_total % TIPS.size()], Vector2(320, 222), CREAM)
+				_line(c, "Tip: " + _tip(), Vector2(320, 222), CREAM)
 			# Once the match is over, a short tally of how it went.
 			if match_over():
 				c.draw_rect(Rect2(0, 232, 640, 26), Color(0.11, 0.06, 0.15, 0.82))
@@ -1214,27 +1381,55 @@ func _paint_top(c: CanvasItem) -> void:
 					_text(c, "Ladder run %ds     Best %ds" % [int(badges.ladder_ticks / 60.0), int(badges.ladder_best / 60.0)], Vector2(320, 280), 16, HOT, 1)
 			if online:
 				if not leaving: _buttons(c, ["Waiting..." if want_next else (again if match_over() else "Next round"), "Leave"], 200, true)
-			else: _buttons(c, [again, "Menu"] if match_over() else ["Next round"], 200, true)
+			else: _buttons(c, _after(again) if match_over() else ["Next round"], 200, true)
+			if rung >= 0 and rung < RUNGS.size() - 1 and match_over(): _paint_climb(c)
 		"paused":
 			c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.7))
 			_text(c, "Paused", Vector2(320, 120), 48, CREAM, 1)
-			_buttons(c, ["Resume", Sfx.label(), "Missions" if story.active else ("Museum" if night.active else "Menu")], 170, false)
+			_buttons(c, ["Resume", "Settings", "Missions" if story.active else ("Museum" if night.active else "Menu")], 170, false)
 			# A reminder of the keys, so nobody has to leave the fight to look them up.
 			if not touch.seen:
-				_text(c, "Move A D    Jump W    Dodge S", Vector2(320, 292), 16, CREAM, 1, font)
-				_text(c, "Bite F  Heavy G  Leap H  Roar R  Throw E", Vector2(320, 312), 16, CREAM, 1, font)
+				_line(c, "Move %s    Jump %s    Dodge %s" % [Pad.labels(0, [Pad.LEFT, Pad.RIGHT]), Pad.label(0, Pad.JUMP), Pad.label(0, Pad.DODGE)], Vector2(320, 292))
+				_line(c, "Bite %s  Heavy %s  Leap %s  Roar %s  Throw %s" % ATTACKS.map(func(m): return Pad.label(0, m)), Vector2(320, 312))
 				if not vs_cpu and not (hunt.active and not hunt.partner_is_person):
-					_text(c, "Player 2: arrows, J K L I U", Vector2(320, 338), 16, HOT, 1, font)
-	if mode == "fight" and touch.seen:
+					_line(c, "Player 2: %s   %s" % [Pad.labels(1, [Pad.LEFT, Pad.RIGHT, Pad.JUMP, Pad.DODGE]), Pad.labels(1, ATTACKS)], Vector2(320, 338), HOT)
+	if not kept.is_empty() and int(ticks / 30.0) % 3 > 0:
+		_text(c, "Tap to play" if phone else "Press any key to play", Vector2(320, 352), 16, CREAM, 1)
+	if mode == "fight" and touch.seen and kept.is_empty():
 		_text(c, "II", Vector2(320, 58), 16, CREAM, 1)
 	if online and stalled > 30 and mode != "result":
-		_text(c, "Waiting for rival...", Vector2(320, 120), 16, HOT, 1)
+		_text(c, "Waiting for rival...", Vector2(320, 108), 16, HOT, 1)
 	if leaving:
 		_flush(c)
 		holding = true
 		c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.7))
 		_text(c, "Leave the match?", Vector2(320, 140), 32, CREAM, 1)
 		_buttons(c, ["Keep playing", "Leave"], 190, true)
+
+# A shower of bones for a big win.
+func _paint_bone_rain(c: CanvasItem) -> void:
+	for i in 28:
+		var at := Vector2((i * 97) % 640, fposmod(i * 53.0 + ticks * (1.4 + (i % 3) * 0.5), 390.0) - 24.0)
+		c.draw_texture(art.bone, at, Color(1.0, 0.95, 0.8, 0.9))
+
+# The buttons once a match is over. On the ladder you can only swap dinos after a loss.
+func _after(again: String) -> Array:
+	if rung == RUNGS.size() - 1 and winner == 0: return [again, "The deep", "Menu"]
+	return [again, "Menu"] if rung >= 0 and winner == 0 else [again, "Change dino", "Menu"]
+
+# The ladder so far and who is waiting further up.
+func _paint_climb(c: CanvasItem) -> void:
+	c.draw_rect(Rect2(0, 262, 640, 74), Color(0.11, 0.06, 0.15, 0.85))
+	var next := rung + (1 if winner == 0 else 0)
+	for i in climb.size():
+		var r := Rect2(24 + i * 120, 266, 112, 66)
+		if i == next: c.draw_rect(r, HOT, false, 2.0)
+		_dino(c, art[Tuning.DINOS[climb[i][0]].art + "2"], 2 + int(ticks / 6.0) % 6 if i == next else 0, Vector2(r.get_center().x, 312), 0.75, -1)
+		if i < next: c.draw_rect(r, Color(0.11, 0.06, 0.15, 0.7))
+		_text(c, "Beaten" if i < next else ("Boss" if i == climb.size() - 1 else card_name(climb[i][0])), Vector2(r.get_center().x, 328), 16, HOT if i == next else CREAM, 1)
+
+# The five attacks, in the order the pause screen names them.
+const ATTACKS := [Pad.LIGHT, Pad.HEAVY, Pad.POUNCE, Pad.ROAR, Pad.THROW]
 
 # Draws a row or column of menu buttons, with the chosen one highlighted.
 func _buttons(c: CanvasItem, items: Array, y: float, row: bool) -> void:
@@ -1247,19 +1442,48 @@ func _buttons(c: CanvasItem, items: Array, y: float, row: bool) -> void:
 func _button(c: CanvasItem, r: Rect2, label: String, on: bool, fs := 16) -> void:
 	menu_rects.append(r)
 	c.draw_rect(r, HOT if on else Color("3a2a52"))
-	var w := bold.get_string_size(label, 0, -1, fs).x
+	var w := bold.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var p := (r.get_center() + Vector2(-w / 2, fs * 0.4)).round()
 	if holding: held.append([bold, fs, p, label, DARK if on else CREAM, false])
-	else: c.draw_string(bold, p, label, 0, -1, fs, DARK if on else CREAM)
+	else: c.draw_string(bold, p, label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, DARK if on else CREAM)
+
+# Bold words with no outline, for the wide rows on the settings screen.
+func _plain(c: CanvasItem, s: String, p: Vector2, col: Color) -> void:
+	if holding: held.append([bold, 16, p.round(), s, col, false])
+	else: c.draw_string(bold, p.round(), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, col)
 
 # The choices on the main menu, or on the Play screen. The first few are big buttons
 # and the rest are the small ones along the bottom.
 func menu_items() -> Array:
 	if mode == "play":
-		var fights := ["Fight the computer", "Arcade ladder", "Survival", "Pack hunt", "Two players", "Play online", "Computer: " + ["easy", "normal", "hard"][level], "Back", "Badges", "Museum"]
+		var fights := ["Fight the computer", "Arcade ladder", "Survival", "Pack hunt", "Two players", "Play online", "Computer: " + ["easy", "normal", "hard", "brutal"][level], "Back", "Badges", "Museum"]
 		if phone: fights.erase("Two players")   # two players share one keyboard
 		return fights
-	return ["Play", "Story mode", "Daily challenge", "Tutorial", "How to play", Sfx.label()]
+	return ["Play", "Story mode", "Daily challenge", "Tutorial", "How to play", "Settings"]
+
+## On the last day of the year and the first, the menu throws a party.
+var new_year := _is_new_year()
+
+static func _is_new_year() -> bool:
+	var day := Time.get_date_dict_from_system()
+	return (day.month == 12 and day.day == 31) or (day.month == 1 and day.day == 1)
+
+# Three rockets at a time, each somewhere new when it goes off again.
+func _paint_fireworks(c: CanvasItem) -> void:
+	for k in 3:
+		var t := ticks + k * 47
+		var turn := int(t / 140.0)
+		var q := (t % 140) / 140.0
+		var at := Vector2(300.0 + float((turn * 137 + k * 211) % 320), 50.0 + float((turn * 61 + k * 83) % 90))
+		if q < 0.3:     # on the way up
+			c.draw_rect(Rect2(at.x - 1, lerpf(290.0, at.y, q / 0.3), 2, 8), Color(1.0, 0.9, 0.6, 0.8))
+			continue
+		var out := (q - 0.3) / 0.7
+		for i in 36:
+			var a := i * TAU / 18.0
+			var far := (46.0 if i < 18 else 26.0) * (1.0 - pow(1.0 - out, 3.0))
+			var bit := at + Vector2.from_angle(a) * far + Vector2(0, 26.0 * out * out)
+			c.draw_rect(Rect2(bit.round(), Vector2(3, 3)), Color(Hat.PAPER[(turn + k + (1 if i < 18 else 0)) % 3], 1.0 - out))
 
 # Draws whichever menu screen we are on. With none of the special ones, it draws the main menu.
 func _paint_menu(c: CanvasItem) -> void:
@@ -1276,6 +1500,9 @@ func _paint_menu(c: CanvasItem) -> void:
 	if mode == "badges":
 		badges.paint(c)
 		return
+	if mode == "settings":
+		settings.paint(c)
+		return
 	if mode == "daily":
 		daily.paint(c)
 		return
@@ -1284,11 +1511,14 @@ func _paint_menu(c: CanvasItem) -> void:
 		_text(c, "How to play", Vector2(24, 40), 32)
 		var tips := ["Hits knock bones loose. Grab them to grow.", "Bigger dinos hit harder but sink faster.", "Sunk deep in tar? Mash jump. It costs a bone.", "The deeper you are, the harder you hit.", "Heaviest dino when the asteroid lands wins."]
 		for i in tips.size(): _text(c, tips[i], Vector2(24, 66 + i * 18), 16, HOT if i == 4 else CREAM, 0, font)
-		var rows := [["", "Player 1", "Player 2", "What it does"], ["Move", "A D", "< >", "Hold to run"], ["Jump", "W", "Up", "Any attack in the air dives"], ["Dodge", "S", "Down", "Hop back, can't be hit"], ["Bite", "F", "J", "Fast"], ["Heavy", "G", "K", "Slow, knocks a bone off"], ["Leap", "H", "L", "Each dino's own move"], ["Roar", "R", "I", "Pulls bones to you"], ["Throw", "E", "U", "Costs you a bone"]]
+		var rows := [["", "Player 1", "Player 2", "What it does"], ["Move", "", "", "Hold to run"]]
+		for p in 2: rows[1][p + 1] = Pad.labels(p, [Pad.LEFT, Pad.RIGHT])
+		for q in [[Pad.JUMP, "Jump", "Any attack in the air dives"], [Pad.DODGE, "Dodge", "Hop back, can't be hit"], [Pad.LIGHT, "Bite", "Fast"], [Pad.HEAVY, "Heavy", "Slow, knocks a bone off"], [Pad.POUNCE, "Leap", "Each dino's own move"], [Pad.ROAR, "Roar", "Pulls bones to you"], [Pad.THROW, "Throw", "Costs you a bone"]]:
+			rows.append([q[1], Pad.label(0, q[0]), Pad.label(1, q[0]), q[2]])
 		for i in rows.size():
 			for k in 4: _text(c, rows[i][k], Vector2([24, 104, 224, 344][k], 165 + i * 17), 16, HOT if i == 0 or k == 0 else CREAM, 0, font)
 		_button(c, Rect2(24, 318, 120, 28), "Back", true)
-		_text(c, "Gamepads work too. Esc pauses.", Vector2(164, 338), 16, CREAM, 0, font)
+		_text(c, "Gamepads work too, and rumble. Esc pauses.", Vector2(164, 338), 16, CREAM, 0, font)
 		_text(c, "Banners mean trouble. Jump the herd!", Vector2(164, 321), 16, HOT, 0, font)
 		return
 	# Main menu: the two dinos posing, the title and the buttons.
@@ -1296,8 +1526,17 @@ func _paint_menu(c: CanvasItem) -> void:
 	var two: int = picks[1]
 	var small := 2.0 if one > 0 or two > 0 else 3.0
 	if one == 3 or two == 3: small = 1.5     # the long one needs the room
-	_dino(c, art[Tuning.DINOS[one].art + "1"], 14 + [4, 5, 5, 5, 6, 0][int(ticks / 26) % 6], Vector2(392, 283), small, 1)
-	_dino(c, art[Tuning.DINOS[two].art + "2"], 24 + [0, 1, 2, 3, 4, 5][int(ticks / 12) % 6], Vector2(560, 283), small, -1)
+	var frame_one: int = 14 + [4, 5, 5, 5, 6, 0][int(ticks / 26.0) % 6]
+	var frame_two: int = 24 + [0, 1, 2, 3, 4, 5][int(ticks / 12.0) % 6]
+	if new_year: _paint_fireworks(c)
+	_dino(c, art[Tuning.DINOS[one].art + "1"], frame_one, Vector2(392, 283), small, 1)
+	_dino(c, art[Tuning.DINOS[two].art + "2"], frame_two, Vector2(560, 283), small, -1)
+	if new_year:
+		for k in 2:
+			var d := one if k == 0 else two
+			var top := hat.spot(art[Tuning.DINOS[d].art + "1"], d, frame_one if k == 0 else frame_two)
+			Hat.draw(c, Vector2(392 if k == 0 else 560, 283) + Vector2((top.x - 62.0) * (1 if k == 0 else -1), top.y - 65.0) * small, small * 0.6, 0.14 if k == 0 else -0.14)
+		_text(c, "Happy New Year!", Vector2(28, 28), 16, CREAM)
 	_text(c, "Bad Dinos", Vector2(24, 72), 48)
 	_text(c, "Eat bones. Get huge. Don't sink.", Vector2(26, 96), 16, HOT, 0, font)
 	var items := menu_items()
@@ -1305,25 +1544,32 @@ func _paint_menu(c: CanvasItem) -> void:
 		# Four ways to fight, then the difficulty setting and Back, set a little apart.
 		var fights := items.size() - 4
 		for i in fights: _button(c, Rect2(26, 112 + i * 29, 236, 25), items[i], i == pick)
-		if badges.ladder_best > 0: _text(c, "best %ds" % int(badges.ladder_best / 60.0), Vector2(268, 157), 8, HOT, 0, font)
-		if survival.best > 0: _text(c, "best %d" % survival.best, Vector2(268, 186), 8, HOT, 0, font)
-		if hunt.best > 0: _text(c, "best %d" % hunt.best, Vector2(268, 215), 8, HOT, 0, font)
-		_button(c, Rect2(26, 116 + fights * 29, 236, 22), items[fights], pick == fights, 8)
-		_button(c, Rect2(26, 318, 100, 24), items[fights + 1], pick == fights + 1, 8)
-		for k in 2: _button(c, Rect2(134 + k * 108, 318, 100, 24), items[fights + 2 + k], pick == fights + 2 + k, 8)
+		if badges.ladder_best > 0: _text(c, "best %ds" % int(badges.ladder_best / 60.0), Vector2(268, 159), 16, HOT, 0, font)
+		if survival.best > 0: _text(c, "best %d" % survival.best, Vector2(268, 188), 16, HOT, 0, font)
+		if hunt.best > 0: _text(c, "best %d" % hunt.best, Vector2(268, 217), 16, HOT, 0, font)
+		_button(c, Rect2(26, 116 + fights * 29, 236, 22), items[fights], pick == fights)
+		_button(c, Rect2(26, 318, 100, 24), items[fights + 1], pick == fights + 1)
+		for k in 2: _button(c, Rect2(134 + k * 108, 318, 100, 24), items[fights + 2 + k], pick == fights + 2 + k)
 	else:
+		if badges.won_total + badges.lost_total == 0 and badges.got.is_empty(): _text(c, "New here? Try the tutorial", Vector2(26, 266), 16, HOT, 0, font)
 		for i in 3: _button(c, Rect2(26, 120 + i * 44, 236, 34), items[i], i == pick)
-		for i in 3: _button(c, Rect2(26 + i * 102, 318, 94, 24), items[3 + i], i + 3 == pick, 8)
+		for i in 3: _button(c, Rect2([26, 146, 308][i], 318, [112, 154, 138][i], 24), items[3 + i], i + 3 == pick)
 		# Your progress, beside Story mode and the Daily challenge.
 		var stamps := 0
-		for d in 6: stamps += story.stamp_count(d)
-		if stamps > 0: _text(c, "%d stamps" % stamps, Vector2(268, 185), 8, HOT, 0, font)
+		for d in 7: stamps += story.stamp_count(d)
+		if stamps > 0: _text(c, story.stamps_said(stamps), Vector2(268, 187), 16, HOT, 0, font)
 		var today := Daily.number(Time.get_date_string_from_system())
 		if daily.streak > 0 and daily.won_day >= today - 1:
-			_text(c, "%d day streak" % daily.streak, Vector2(268, 229), 8, HOT, 0, font)
-	_text(c, "Raptor art by Pixramen", Vector2(628, 350), 8, CREAM, 2, font)
+			_text(c, "%d day streak" % daily.streak, Vector2(268, 231), 16, HOT, 0, font)
+	_text(c, "Raptor art", Vector2(628, 332), 16, CREAM, 2, font)
+	_text(c, "by Pixramen", Vector2(628, 350), 16, CREAM, 2, font)
 
-const ABOUT := [["Quick all-round", "Leap: pounce"], ["Tough but slow", "Leap: horn charge"], ["Hits hard, sinks", "Leap: stomp"], ["Slow and armored", "Leap: tail swing"], ["Flies when light", "Leap: swoop"], ["Swims in tar", "Leap: tar wave"]]
+# Two lines about each dino, then what its leap does. Every line has to fit on a card at size 16.
+const ABOUT := [["Quick,", "nimble", "Pounce"], ["Tough,", "slow", "Charge"], ["Strong,", "sinks", "Stomp"], ["Slow,", "armored", "Tail hit"], ["Flies", "if light", "Swoop"], ["Swims", "in tar", "Wave"], ["Loud,", "pushy", "Honk"]]
+
+# A dino's name, short enough for a card.
+func card_name(d: int) -> String:
+	return {"trike": "Trike", "para": "Para"}.get(Tuning.DINOS[d].art, str(Tuning.DINOS[d].name))
 
 # The "pick your dino" cards.
 ## One card per dino. You pick first, then the other side.
@@ -1332,10 +1578,11 @@ func _paint_select(c: CanvasItem) -> void:
 	var title := "Pick your dino" if sel == 0 else "Pick your rival"
 	if not vs_cpu: title = party.title() if party.on() else "Player %d, pick" % (sel + 1)
 	if hunt.picking: title = "Pick your dino" if sel == 0 else "Pick your partner"
+	if deep.picking: title = "Player %d, pick" % (sel + 1)
 	if online: title = "Waiting for rival..." if chosen else "Pick your dino"
 	_text(c, title, Vector2(320, 44), 32, TEAM[sel], 1)
 	for i in Tuning.DINOS.size():
-		var r := Rect2(7 + i * 105, 60, 101, 240)
+		var r := Rect2(6 + i * 90, 60, 88, 240)
 		var on := i == pick
 		menu_rects.append(r)
 		c.draw_rect(r.grow(3), HOT if on else Color("3a2a52"))
@@ -1344,43 +1591,47 @@ func _paint_select(c: CanvasItem) -> void:
 		var r: Rect2 = menu_rects[i]
 		var on := i == pick
 		var cx := r.get_center().x
-		var fr: int = 2 + int(ticks / 6) % 6 if on else int(ticks / 24) % 2
+		var fr: int = 2 + int(ticks / 6.0) % 6 if on else int(ticks / 24.0) % 2
 		var mine: bool = sel == 0 and not online and not party.on()     # earned colors are for your own dino
-		_dino(c, skins.sheet(i) if mine else art[Tuning.DINOS[i].art + str(sel + 1)], fr, Vector2(cx, 172), [1.15, 0.9, 0.85, 0.85, 1.15, 0.8][i], 1)
+		_dino(c, skins.sheet(i) if mine else art[Tuning.DINOS[i].art + str(sel + 1)], fr, Vector2(cx, 156), [1.15, 0.9, 0.85, 0.72, 1.0, 0.76, 0.85][i], 1)
 		if mine: skins.paint_button(c, i, r)
-		_text(c, Tuning.DINOS[i].name, Vector2(cx, 204), 8 if Tuning.DINOS[i].name.length() > 8 else 16, HOT if on else CREAM, 1)
-		for k in 2: _text(c, ABOUT[i][k], Vector2(cx, 228 + k * 18), 8, CREAM, 1, font)
+		_text(c, card_name(i), Vector2(cx, 177), 16, HOT if on else CREAM, 1)
+		for k in 2: _text(c, ABOUT[i][k], Vector2(cx, 196 + k * 16), 16, CREAM, 1, font)
+		_text(c, "Leap:", Vector2(cx, 234), 16, Color("b9a9cc"), 1, font)
+		_text(c, ABOUT[i][2], Vector2(cx, 250), 16, CREAM, 1, font)
 		if party.on():
 			var by := range(party.who.size()).filter(func(k): return party.who[k] == i)
-			if not by.is_empty(): _text(c, "Player " + " ".join(by.map(func(k): return str(k + 1))), Vector2(cx, 286), 8, TEAM[0], 1, font)
-		elif sel == 0 and badges.dino_wins.has(i): _text(c, "won %d" % badges.dino_wins[i], Vector2(cx, 268), 8, HOT, 1, font)
+			if not by.is_empty(): _text(c, ("Player " if by.size() == 1 else "P ") + (" " if by.size() < 4 else "").join(by.map(func(k): return str(k + 1))), Vector2(cx, 292), 16, TEAM[0], 1, font)
+		elif sel == 0 and badges.dino_wins.has(i): _text(c, "won %d" % badges.dino_wins[i], Vector2(cx, 272), 16, HOT, 1, font)
 		if sel == 1 and picks[0] == i and not online and not party.on():
-			_text(c, "Your pick" if vs_cpu or hunt.picking else "Player 1", Vector2(cx, 286), 8, TEAM[0], 1, font)
+			_text(c, "You" if (vs_cpu or hunt.picking) and not deep.picking else "Player 1", Vector2(cx, 292), 16, TEAM[0], 1, font)
 	_button(c, Rect2(20, 318, 120, 28), "Leave" if online else "Back", pick == Tuning.DINOS.size())
 	_button(c, Rect2(146, 318, 160, 28), "Surprise me", pick == Tuning.DINOS.size() + 1)
 	if hunt.picking and not phone: _button(c, Rect2(312, 318, 308, 28), "Partner: " + ("player 2" if hunt.partner_is_person else "computer"), pick == Tuning.DINOS.size() + 2)
 	elif not (vs_cpu or online): _button(c, Rect2(312, 318, 308, 28), "Players: %d" % party.size, pick == Tuning.DINOS.size() + 2)
-	else: _text(c, "Click or press Enter", Vector2(620, 338), 16, CREAM, 2, font)
+	else: _text(c, "C changes the color" if skins.buttons.has(pick) and not touch.seen else ("Click or press Enter" if not touch.seen else "Tap a dino"), Vector2(620, 338), 16, CREAM, 2, font)
 
 # The arena picker.
 ## The arena behind the cards changes to whichever one is highlighted.
 func _paint_maps(c: CanvasItem) -> void:
 	_text(c, "Pick the arena", Vector2(320, 44), 32, CREAM, 1)
-	for i in Maps.LIST.size():
-		var r := Rect2(7 + i * 105, 66, 101, 58)
+	var x := 5.0
+	for i in Maps.LIST.size():     # each card is as wide as its name
+		var r := Rect2(x, 60, font.get_string_size(Maps.LIST[i].name, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 10, 28)
+		x = r.end.x + 2
 		var on := i == pick
 		menu_rects.append(r)
 		c.draw_rect(r.grow(3), HOT if on else Color("3a2a52"))
 		c.draw_rect(r, Color("2a1c40"))
-		var fs := 16 if bold.get_string_size(Maps.LIST[i].name, 0, -1, 16).x < 103.0 else 8
-		_text(c, Maps.LIST[i].name, Vector2(r.get_center().x, 92), fs, HOT if on else CREAM, 1)
-		_text(c, Maps.LIST[i].blurb, Vector2(r.get_center().x, 112), 8, CREAM, 1, font)
+		_text(c, Maps.LIST[i].name, Vector2(r.get_center().x, 80), 16, HOT if on else CREAM, 1, font)
+	if pick < Maps.LIST.size():
+		c.draw_rect(Rect2(0, 95, 640, 21), Color(0.11, 0.06, 0.15, 0.85))
+		_text(c, Maps.LIST[pick].blurb, Vector2(320, 110), 16, HOT, 1)
 	_button(c, Rect2(20, 318, 120, 28), "Back", pick == Maps.LIST.size())
 	_button(c, Rect2(460, 318, 160, 28), "Surprise me", pick == Maps.LIST.size() + 1)
-	if not online:
-		c.draw_rect(Rect2(0, 291, 640, 21), Color(0.11, 0.06, 0.15, 0.85))
-		_text(c, rules.LIST[rules.choice].say, Vector2(320, 306), 16, HOT, 1)
-		_button(c, Rect2(150, 318, 300, 28), "Rules: " + str(rules.LIST[rules.choice].name), pick == Maps.LIST.size() + 2)
+	c.draw_rect(Rect2(0, 291, 640, 21), Color(0.11, 0.06, 0.15, 0.85))
+	_text(c, rules.LIST[rules.choice].say, Vector2(320, 306), 16, HOT, 1)
+	_button(c, Rect2(150, 318, 300, 28), "Rules: " + str(rules.LIST[rules.choice].name), pick == Maps.LIST.size() + 2)
 
 # Highlighting an arena shows it behind the cards.
 func _show_map(i: int) -> void:
@@ -1398,6 +1649,7 @@ func _build_still() -> void:
 
 # Opens the arena picker on the arena used last.
 func _open_maps() -> void:
+	if online: rules.choice = Rules.checked(rules.choice)
 	set_mode("map")
 	menu_rects.clear()
 	if last_map >= 0: _show_map(last_map)   # start on the arena you played last visit
@@ -1433,9 +1685,42 @@ func _dino(c: CanvasItem, tex: Texture2D, fr: int, at: Vector2, s: float, face: 
 
 # ---------------------------------------------------------------- menus
 
+# Pushing the left stick counts as one press of the arrow buttons, until it comes back to the middle.
+var tilt := {}
+
+func _stick(e: InputEventJoypadMotion) -> InputEvent:
+	if e.axis not in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y]: return null
+	var spot := e.device * 2 + int(e.axis == JOY_AXIS_LEFT_Y)
+	var before: int = tilt.get(spot, 0)
+	var now := before
+	if absf(e.axis_value) > 0.6: now = int(signf(e.axis_value))
+	elif absf(e.axis_value) < 0.3: now = 0
+	tilt[spot] = now
+	if now == 0 or now == before or not (_in_menu() or not kept.is_empty()): return null
+	var press := InputEventJoypadButton.new()
+	press.device = e.device
+	press.pressed = true
+	if e.axis == JOY_AXIS_LEFT_X: press.button_index = JOY_BUTTON_DPAD_RIGHT if now > 0 else JOY_BUTTON_DPAD_LEFT
+	else: press.button_index = JOY_BUTTON_DPAD_DOWN if now > 0 else JOY_BUTTON_DPAD_UP
+	return press
+
+# A gamepad that runs flat or falls out shouldn't cost anyone a fight.
+func _pad_changed(_id: int, there: bool) -> void:
+	if there: return
+	Pad.on_pad = [false, false]
+	if mode == "fight" and not demo and not online: _pause()
+
 # Godot calls this for every click, key press or gamepad button.
 func _input(e: InputEvent) -> void:
+	if e is InputEventJoypadMotion:
+		e = _stick(e)
+		if e == null: return
 	if upright: return
+	Pad.notice(e)
+	idle = 0
+	if not kept.is_empty():
+		if e.is_pressed() and not e.is_echo(): _end_show()
+		return
 	if mode == "dig":
 		dig.input(e)
 		return
@@ -1448,9 +1733,11 @@ func _input(e: InputEvent) -> void:
 			if online: _ask_leave()
 			else: _pause()
 			return
+		if shout.tap(e.position): return
 		if mode == "fight" and tutorial.active and Tutorial.SKIP.grow(8).has_point(e.position):
 			tutorial.skip()
 			return
+		if mode == "fight" and training.on() and training.tap(e.position): return
 		if not _in_menu(): return
 		if skins.tap(e.position): return
 		for i in menu_rects.size():
@@ -1469,7 +1756,11 @@ func _input(e: InputEvent) -> void:
 		var code: int = e.physical_keycode if e is InputEventKey else -1
 		var joy: int = e.button_index if e is InputEventJoypadButton else -1
 		if mode == "lobby" and lobby == "join" and _type(code): return
-		if code == KEY_ESCAPE or joy == JOY_BUTTON_START:
+		if mode == "settings" and settings.key(code, joy): return
+		if shout.key(code): return
+		# B goes back, except where someone may still be hammering it from the fight.
+		var b := joy == JOY_BUTTON_B and (leaving or (_in_menu() and mode not in ["result", "talk"]))
+		if code == KEY_ESCAPE or joy == JOY_BUTTON_START or b:
 			if mode in StoryMode.SCREENS: story.back()
 			elif mode == "lobby": _lobby_back()
 			elif mode == "map": _back()
@@ -1478,10 +1769,12 @@ func _input(e: InputEvent) -> void:
 				else: _ask_leave()
 			elif online: _to_menu()
 			elif mode == "paused": mode = paused_from
+			elif mode == "settings": settings.back()
 			elif mode in ["fight", "intro"]: _pause()
 			elif mode in ["play", "help", "select", "daily", "badges"]: _back()
 		elif code == KEY_M: Sfx.set_muted(not Sfx.muted)
 		elif mode == "fight" and tutorial.active and code in [KEY_ENTER, KEY_KP_ENTER]: tutorial.skip()
+		elif mode == "fight" and training.on() and training.key(code): pass
 		elif not _in_menu(): return
 		elif (code == KEY_C or joy == JOY_BUTTON_Y) and skins.buttons.has(pick): skins.cycle(pick)
 		elif code in [KEY_UP, KEY_LEFT, KEY_W, KEY_A] or joy in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_LEFT]: _nudge(-1)
@@ -1506,13 +1799,14 @@ func _back() -> void:
 		sel = 0
 		pick = picks[0]
 	elif mode == "select" and night.picking: night.home()
+	elif mode == "select" and deep.picking: deep.home()
 	elif mode == "select": set_mode("play")
 	elif mode == "badges": set_mode("play")
 	else: set_mode("menu")
 
 # Are we somewhere with buttons to move between?
 func _in_menu() -> bool:
-	return leaving or mode in ["menu", "play", "help", "select", "map", "paused", "lobby", "daily", "badges"] or mode in StoryMode.SCREENS or (mode == "result" and clock > 30)
+	return leaving or mode in ["menu", "play", "help", "select", "map", "paused", "lobby", "daily", "badges", "settings"] or mode in StoryMode.SCREENS or (mode == "result" and clock > 30)
 
 # Moves the highlight to the next or previous button.
 func _nudge(by: int) -> void:
@@ -1538,7 +1832,9 @@ func _to_menu() -> void:
 	survival.leave()
 	hunt.leave()
 	night.leave()
+	deep.leave()
 	party.leave()
+	if net.their_rule > 0: rules.choice = 0     # that was a rival's idea
 	net.close()
 	Sfx.music(false)
 	replay.clear()
@@ -1551,8 +1847,11 @@ func _to_menu() -> void:
 	bits_fx.clear()
 	nest.egg = {}
 	nest.babies.clear()
+	monster.reset()
+	if rules.choice == Rules.TRAIN: rules.choice = 0
 	rules.now = 0     # so nothing from the last fight shows behind the menus
 	fight_ticks = 0
+	hour = 0
 	map = 0
 	_build_rocks()
 	set_mode("menu")
@@ -1576,7 +1875,10 @@ func _choose() -> void:
 			match item:
 				"Play": set_mode("play")
 				"Back": set_mode("menu")
-				"Badges": set_mode("badges")
+				"Badges":
+					badges.page = 0
+					badges.catch_up()
+					set_mode("badges")
 				"Museum":
 					dig.from_play = true
 					dig.open_hall(picks[0])
@@ -1586,9 +1888,11 @@ func _choose() -> void:
 				"Arcade ladder", "Fight the computer", "Two players", "Survival", "Pack hunt":
 					vs_cpu = item != "Two players"
 					rung = 0 if item == "Arcade ladder" else -1
+					climb = []
 					survival.picking = item == "Survival"
 					hunt.picking = item == "Pack hunt"
 					night.picking = false
+					deep.picking = false
 					party.who.clear()
 					sel = 0
 					set_mode("select")
@@ -1597,11 +1901,10 @@ func _choose() -> void:
 					notice = ""
 					_lobby("choose")
 				"How to play": set_mode("help")
+				"Settings": settings.open("menu")
 				_:
-					if item.begins_with("Computer"):
-						level = (level + 1) % 3
-						_remember("level", level)
-					else: Sfx.cycle()
+					level = (level + 1) % 4     # Computer: easy, normal, hard or brutal
+					_remember("level", level)
 		"lobby": _choose_lobby()
 		"select":
 			if hunt.picking and pick == Tuning.DINOS.size() + 2:
@@ -1637,6 +1940,7 @@ func _choose() -> void:
 					sel = 1
 					pick = picks[1]
 				elif hunt.picking: hunt.begin()
+				elif deep.picking: deep.begin(true)
 				elif rung >= 0: start_match()
 				else: _open_maps()
 		"map":
@@ -1650,30 +1954,34 @@ func _choose() -> void:
 					chosen = true
 					set_mode("select")
 					pick = picks[0]
-					net.send({t = "pick", d = picks[0], m = map, v = Net.VERSION})
+					net.send({t = "pick", d = picks[0], m = map, r = rules.choice, v = Net.VERSION})
 				else: start_match()
 		"help": set_mode("menu")
-		"badges": set_mode("play")
+		"badges": badges.choose(pick)
+		"settings": settings.choose(pick)
 		"daily":
 			if pick == 0: daily.start()
 			else: set_mode("menu")
 		"paused":
 			if pick == 0: mode = paused_from
-			elif pick == 1: Sfx.cycle()
+			elif pick == 1: settings.open("paused")
 			elif story.active: story.open_list(story.dino)
 			elif night.active: night.home()
 			else: _to_menu()
 		"result":
 			if tutorial.active:
-				var to_story := pick == 0
+				var to := pick
 				_to_menu()
-				if to_story: story.open_pick()
+				if to == 0: story.open_pick()
+				elif to == 1: training.begin()
 			elif story.active:
 				story.result_choose(pick)
 			elif survival.active:
 				survival.result_choose(pick)
 			elif hunt.active:
 				hunt.result_choose(pick)
+			elif deep.active:
+				deep.result_choose(pick)
 			elif night.active:
 				night.result_choose(pick)
 			elif party.active:
@@ -1691,8 +1999,20 @@ func _choose() -> void:
 				start_round()
 			elif pick == 0:
 				if rung >= 0 and winner == 0: rung = (rung + 1) % RUNGS.size()
+				if rung == 0 and winner == 0: climb = []     # from the bottom again, against new rivals
 				start_match()
+			elif pick == 1 and _after("")[1] == "The deep": deep.begin()
+			elif pick == 1 and _after("").size() == 3: _change_dino()
 			else: _to_menu()
+
+# Back to the dino cards for another match of the same kind.
+func _change_dino() -> void:
+	var here := map
+	_to_menu()
+	last_map = here
+	sel = 0
+	set_mode("select")
+	pick = picks[0]
 
 # ---------------------------------------------------------------- online
 
@@ -1747,6 +2067,7 @@ func _room_ready(seed_value: int) -> void:
 	hunt.picking = false
 	survival.picking = false
 	night.picking = false
+	deep.picking = false
 	chosen = false
 	vs_cpu = false
 	rung = -1
@@ -1766,8 +2087,11 @@ func _online_failed(why: String) -> void:
 # Both have picked dinos, so begin the match.
 func _start_online() -> void:
 	picks[1 - net.side] = net.their_pick
-	if net.side == 1: map = net.their_map
+	if net.side == 1:
+		map = net.their_map
+		rules.choice = net.their_rule
 	net.begin()
+	shout.clear()
 	want_next = false
 	stalled = 0
 	ready_next = [false, false]
@@ -1820,4 +2144,8 @@ func _state_hash() -> int:
 	for f in fighters: seen.append_array([f.position, f.bones, f.sink, f.crack, f.state])
 	for r in rocks: seen.append_array([r.fall, r.x, r.breaks])
 	seen.append_array(nest.state())
+	seen.append_array([monster.t, monster.x, monster.belly, rules.now])
+	if hat.on(): seen.append_array([hat.who, hat.p, hat.worn])
+	if fuse.on(): seen.append_array([fuse.who, fuse.left])
+	if ball.on(): seen.append_array([ball.p, ball.goals])
 	return str(seen).hash()

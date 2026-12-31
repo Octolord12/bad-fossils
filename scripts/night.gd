@@ -39,6 +39,7 @@ func open(d: int) -> void:
 	game.rung = -1
 	game.survival.picking = false
 	game.hunt.picking = false
+	game.deep.picking = false
 	picking = true
 	game.sel = 0
 	game.set_mode("select")
@@ -118,7 +119,7 @@ func paint_result(c: CanvasItem) -> void:
 	game._text(c, "Back on the plinth" if won else ("Nobody won" if game.winner < 0 else "%s stays up late" % name), Vector2(320, 130), 32, game.TEAM[0] if won else game.HOT, 1)
 	game._text(c, game.reason, Vector2(320, 154), 16, game.CREAM, 1)
 	var note := "%s is standing very still now." % name
-	if fresh: note = "Your %s can wear these bones. Press the color button on its card." % Tuning.DINOS[who].name
-	if not won: note = "It is hard to sink and easy to knock apart." + (" It gets up once." if pct() >= WHOLE else "")
+	if fresh: note = "Your %s can wear these bones now!" % Tuning.DINOS[who].name
+	if not won: note = "Hard to sink, easy to knock apart." + (" It gets up once." if pct() >= WHOLE else "")
 	game._line(c, note, Vector2(320, 178), game.HOT)
 	game._buttons(c, ["Museum"] if won else ["Try again", "Museum"], 214, true)

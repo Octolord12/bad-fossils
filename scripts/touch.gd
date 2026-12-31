@@ -50,6 +50,6 @@ func _draw() -> void:
 			var two := Vector2.from_angle(TAU * (i + 1) / 28.0)
 			Maps.shape(self, [b[1] + one * (b[2] - 1), b[1] + one * (b[2] + 1), b[1] + two * (b[2] + 1), b[1] + two * (b[2] - 1)], Color(1, 0.96, 0.85, 0.75))
 	for b in LAYOUT:
-		var fs := 16 if b[3].length() == 1 else 8
-		var w := font.get_string_size(b[3], 0, -1, fs).x
-		draw_string(font, b[1] + Vector2(-w / 2, fs * 0.4), b[3], 0, -1, fs, Color("fff6e0"))
+		var w := font.get_string_size(b[3], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		draw_string_outline(font, b[1] + Vector2(-w / 2, 6), b[3], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color("1c1026"))
+		draw_string(font, b[1] + Vector2(-w / 2, 6), b[3], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("fff6e0"))

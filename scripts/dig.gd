@@ -18,7 +18,7 @@ const PICK := 0
 const BRUSH := 1
 const WAIT := [10, 5]             # ticks between two strikes with each tool
 ## The frames a dino can be found in, by dino number.
-const POSES := [[37, 38, 39, 30], [37, 40, 43], [38, 41, 43], [37, 40, 43], [38, 39, 40, 41], [38, 40, 43]]
+const POSES := [[37, 38, 39, 30], [37, 40, 43], [38, 41, 43], [37, 40, 43], [38, 39, 40, 41], [38, 40, 43], [38, 41, 43]]
 enum { BURIED, OUT, CHIPPED, LOST }
 ## Dirt colors for each arena, thickest first.
 const DIRT := [
@@ -28,6 +28,7 @@ const DIRT := [
 	[Color("28301f"), Color("3e4a2b"), Color("5c683a"), Color("858f55")],
 	[Color("4a3324"), Color("6b4b30"), Color("936d42"), Color("bf9860")],
 	[Color("2a3338"), Color("414d50"), Color("616f6d"), Color("8b9a92")],
+	[Color("5a3038"), Color("8a4c48"), Color("b8745a"), Color("dba878")],
 ]
 
 var game
@@ -329,7 +330,7 @@ func paint(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color("1b1222"))
 	var kind: String = Tuning.DINOS[fossil.dino].name
 	game._text(c, "%s, %s, %s" % [kind, game.arena().name, fossil.day], Vector2(32, 24), 16, game.CREAM)
-	game._line(c, note if note != "" else "The %s is coming back. Get the low bones first." % game.arena().pit, Vector2(32, 41), game.HOT, 0, 500.0)
+	game._line(c, note if note != "" else "The %s is rising. Low bones first!" % game.arena().pit, Vector2(32, 42), game.HOT, 0, 460.0)
 	game._text(c, "%d%%" % percent(), Vector2(608, 38), 32, game.HOT, 2)
 	c.draw_rect(FIELD.grow(3), Color("0f0914"))
 	# The holes, then whatever dirt is left.
@@ -386,18 +387,18 @@ func paint(c: CanvasItem) -> void:
 	game._button(c, Rect2(32, 300, 150, 32), "Pick", tool == PICK)
 	game._button(c, Rect2(190, 300, 150, 32), "Brush", tool == BRUSH)
 	game._button(c, Rect2(478, 300, 130, 32), "Really?" if sure > 0 else ("Leave" if strikes == 0 else "Stop here"), sure > 0)
-	game._text(c, "Fast. Cracks bone." if tool == PICK else "Slow. Safe.", Vector2(409, 320), 8, game.HOT, 1, game.font)
+	game._text(c, "Cracks bone" if tool == PICK else "Slow, safe", Vector2(409, 321), 16, game.HOT, 1, game.font)
 	if away: game._text(c, "Paused. Click or tap to go on", Vector2(320, 176), 16, game.HOT, 1)
-	if game.touch.seen: game._text(c, "Hold and drag. The tool works just above your finger.", Vector2(320, 350), 8, game.CREAM, 1, game.font)
-	else: game._text(c, "Hold the mouse to dig, right click to swap.  Or arrows, Space and Tab.", Vector2(320, 350), 8, game.CREAM, 1, game.font)
+	if game.touch.seen: game._text(c, "Hold and drag. The tool works just above your finger.", Vector2(320, 351), 16, game.CREAM, 1, game.font)
+	else: game._text(c, "Hold to dig, right click to swap. Or arrows, Space, Tab.", Vector2(320, 351), 16, game.CREAM, 1, game.font)
 
 func _paint_result(c: CanvasItem, kind: String) -> void:
 	c.draw_rect(Rect2(0, 296, 640, 64), Color("1b1222"))
 	game._text(c, "%d%% of %s %s" % [percent(), "an" if kind == "Ankylo" else "a", kind], Vector2(32, 322), 16, game.HOT)
 	var line := grade(percent())
-	if not better: line = "The one in the museum is better, so this goes in a drawer"
-	game._text(c, line, Vector2(32, 342), 8, game.CREAM, 0, game.font)
-	if chipped > 0: game._text(c, "%d cracked" % chipped, Vector2(440, 322), 8, game.CREAM, 2, game.font)
+	if not better: line = "The museum already has a better one."
+	game._text(c, line, Vector2(32, 343), 16, game.CREAM, 0, game.font)
+	if chipped > 0: game._text(c, "%d cracked" % chipped, Vector2(444, 322), 16, game.CREAM, 2, game.font)
 	game._button(c, Rect2(458, 306, 150, 32), "Museum", true)
 
 # ---------------------------------------------------------------- the museum
@@ -440,21 +441,22 @@ func _found(d: int) -> String:
 		var k: Dictionary = kept[d]
 		return "%d%% of a%s. %s, %s." % [k.pct, kind, Maps.LIST[k.map].name, k.day]
 	if n > 0: return "Empty, but a%s is buried in the %s." % [kind, Maps.LIST[buried(d).back().map].name]
-	return "Empty. Knock out a%s and it will be waiting in the ground." % kind
+	return "Empty. Knock out a%s to bury one." % kind
 
-## Six plinths and a label.
+## Seven plinths and a label.
 func paint_hall(c: CanvasItem) -> void:
 	var shown: int = game.story.shown
 	var done: Array = game.story.done
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.92))
 	game._text(c, "The Museum", Vector2(320, 40), 32, game.CREAM, 1)
-	for i in 6:
-		var r := Rect2(7 + i * 105, 54, 101, 140)
+	for i in Tuning.DINOS.size():
+		var r := Rect2(6 + i * 90, 54, 88, 140)
+		var told: bool = done[i] >= game.story.COUNT
 		game.story._card(c, r, i == game.pick or i == shown)
 		var cx := r.get_center().x
-		c.draw_rect(Rect2(r.position.x + 6, 148, 89, 8), game.HOT if game.night.beat.has(i) else Color("8a7a9e"))     # gold once beaten after hours
-		c.draw_rect(Rect2(r.position.x + 12, 156, 77, 3), Color("5b4a6e"))
-		var s: float = [1.15, 0.78, 0.76, 0.76, 0.9, 0.76][i]
+		c.draw_rect(Rect2(r.position.x + 5, 148, 78, 8), game.HOT if game.night.beat.has(i) else Color("8a7a9e"))     # gold once beaten after hours
+		c.draw_rect(Rect2(r.position.x + 11, 156, 66, 3), Color("5b4a6e"))
+		var s: float = [1.15, 0.78, 0.76, 0.68, 0.9, 0.72, 0.76][i]
 		var middle := cx - 62 * s
 		var tex: Texture2D = game.art[Tuning.DINOS[i].art + "1"]
 		var src := Rect2(0, 0, 128, 66)
@@ -463,10 +465,10 @@ func paint_hall(c: CanvasItem) -> void:
 			tex = exhibit(i)
 			tint = Color.WHITE
 			# Fill the case: as big as fits, standing in the middle of the plinth.
-			var box: Rect2i = boxes[i]
-			s = clampf(minf(92.0 / maxi(1, box.size.x), 80.0 / maxi(1, box.size.y)), 0.5, 1.6)
-			middle = cx - box.get_center().x * s
-		elif done[i] >= game.story.COUNT: tint = Color(0.45, 0.4, 0.55)
+			var bones: Rect2i = boxes[i]
+			s = clampf(minf(82.0 / maxi(1, bones.size.x), 80.0 / maxi(1, bones.size.y)), 0.5, 1.6)
+			middle = cx - bones.get_center().x * s
+		elif told: tint = Color(0.45, 0.4, 0.55)
 		# The pterosaur is hung from the ceiling.
 		var y := 118.0 if i == Tuning.PTERO else 148.0
 		if i == Tuning.PTERO and kept.has(i):
@@ -475,26 +477,28 @@ func paint_hall(c: CanvasItem) -> void:
 		c.draw_texture_rect_region(tex, Rect2(Vector2(middle, y - 65 * s).round(), Vector2(128, 66) * s), src, tint)
 		game._text(c, Data.NAMES[i], Vector2(cx, 173), 16, game.HOT if i == shown else game.CREAM, 1)
 		var n := buried(i).size()
-		game._text(c, "%d in the ground" % n if n > 0 else ("%d%%" % kept[i].pct if kept.has(i) else "-"), Vector2(cx, 187), 8, game.TEAM[0] if n > 0 else game.CREAM, 1, game.font)
-	var box := Rect2(40, 208, 560, 94)
+		game._text(c, "%d buried" % n if n > 0 else ("%d%%" % kept[i].pct if kept.has(i) else "-"), Vector2(cx, 190), 16, game.TEAM[0] if n > 0 else game.CREAM, 1, game.font)
+	var box := Rect2(20, 208, 600, 94)
 	c.draw_rect(box.grow(3), Color("8a7a9e"))
 	c.draw_rect(box, Color("2a1c40"))
-	game._text(c, _found(shown), Vector2(320, 225), 8, game.HOT, 1, game.font)
-	var text: String = Data.ENDINGS[shown] if done[shown] >= game.story.COUNT else "The label is blank. Finish %s's story to write it." % Data.NAMES[shown]
-	var small: bool = game.font.get_multiline_string_size(text, 0, 536, 16).y > 64
-	game.story._wrap(c, text, Vector2(52, 247 if not small else 244), 536, 8 if small else 16, game.CREAM, 1)
-	game._button(c, Rect2(20, 318, 120, 28), "Back", game.pick == 6)
+	game._text(c, _found(shown), Vector2(320, 226), 16, game.HOT, 1, game.font)
+	var text := "The label is blank. "
+	if done[shown] >= game.story.COUNT: text = Data.ENDINGS[shown]
+	else: text += "Finish %s's story to write it." % Data.NAMES[shown]
+	game.story._wrap(c, text, Vector2(26, 249), 588, 16, game.CREAM, 1)
+	game._button(c, Rect2(20, 318, 120, 28), "Back", game.pick == Tuning.DINOS.size())
 	var more := extras(shown)
-	for i in more.size(): game._button(c, Rect2(380, 318, 240, 28) if more[i] == "dig" else Rect2(152, 318, 216, 28), "Dig up the " + Tuning.DINOS[shown].name if more[i] == "dig" else "After hours", game.pick == 7 + i)
+	for i in more.size(): game._button(c, Rect2(380, 318, 240, 28) if more[i] == "dig" else Rect2(152, 318, 216, 28), "Dig up the " + game.card_name(shown) if more[i] == "dig" else "After hours", game.pick == Tuning.DINOS.size() + 1 + i)
 
 ## The buttons that depend on the exhibit: fight it (night.gd), or dig up another one.
 func extras(d: int) -> Array:
 	return (["night"] if kept.has(d) else []) + (["dig"] if not buried(d).is_empty() else [])
 
 func choose_hall(i: int) -> void:
-	if i < 6: game.story.shown = i
-	elif i == 6: leave_hall()
-	elif extras(game.story.shown)[i - 7] == "dig": begin(game.story.shown)
+	var back := Tuning.DINOS.size()     # the button after the exhibits
+	if i < back: game.story.shown = i
+	elif i == back: leave_hall()
+	elif extras(game.story.shown)[i - back - 1] == "dig": begin(game.story.shown)
 	else: game.night.open(game.story.shown)
 
 func leave_hall() -> void:

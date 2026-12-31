@@ -3,20 +3,22 @@ extends RefCounted
 ## game is main.gd. Nothing here can be lost.
 
 # A time so far away it never arrives, used to switch timers off.
+# The move each lesson names, for filling in its key.
+const USES := {move = [Pad.LEFT, Pad.RIGHT], jump = [Pad.JUMP], bite = [Pad.LIGHT], heavy = [Pad.HEAVY], grab = [], dodge = [Pad.DODGE], throw = [Pad.THROW], leap = [Pad.POUNCE], roar = [Pad.ROAR], tar = [Pad.JUMP]}
 const FOREVER := 1000000000
 
-## keys: what to say with a keyboard. touch: what to say on a phone.
+## keys: what to say with a keyboard, where %s is the key for that move. touch: what to say on a phone.
 const STEPS := [
-	{id = "move", title = "Move", n = 1, keys = "Walk left and right with A and D", touch = "Walk left and right with < and >"},
-	{id = "jump", title = "Jump", n = 2, keys = "Press W to jump, twice", touch = "Tap Jump twice"},
-	{id = "bite", title = "Bite", n = 2, keys = "Get close and press F, twice", touch = "Get close and tap Bite, twice"},
-	{id = "heavy", title = "Heavy", n = 1, keys = "Knock a bone loose with G", touch = "Knock a bone loose with Heavy"},
+	{id = "move", title = "Move", n = 1, keys = "Walk left and right with %s and %s", touch = "Walk left and right with < and >"},
+	{id = "jump", title = "Jump", n = 2, keys = "Press %s to jump, twice", touch = "Tap Jump twice"},
+	{id = "bite", title = "Bite", n = 2, keys = "Get close and press %s, twice", touch = "Get close and tap Bite, twice"},
+	{id = "heavy", title = "Heavy", n = 1, keys = "Knock a bone loose with %s", touch = "Knock a bone loose with Heavy"},
 	{id = "grab", title = "Grow", n = 1, keys = "Walk into a bone to eat it", touch = "Walk into a bone to eat it"},
-	{id = "dodge", title = "Dodge", n = 2, keys = "Press S to hop back, twice", touch = "Tap Dodge to hop back, twice"},
-	{id = "throw", title = "Throw", n = 1, keys = "Face the dino and hit it with E", touch = "Face the dino and hit it with Throw"},
-	{id = "leap", title = "Leap", n = 1, keys = "Press H for your special move", touch = "Tap Leap for your special move"},
-	{id = "roar", title = "Roar", n = 1, keys = "Press R to pull bones to you", touch = "Tap Roar to pull bones to you"},
-	{id = "tar", title = "Escape", n = 1, keys = "Stuck in the tar! Mash W", touch = "Stuck in the tar! Mash Jump"},
+	{id = "dodge", title = "Dodge", n = 2, keys = "Press %s to hop back, twice", touch = "Tap Dodge to hop back, twice"},
+	{id = "throw", title = "Throw", n = 1, keys = "Face the dino and hit it with %s", touch = "Face the dino and hit it with Throw"},
+	{id = "leap", title = "Leap", n = 1, keys = "Press %s for your special move", touch = "Tap Leap for your special move"},
+	{id = "roar", title = "Roar", n = 1, keys = "Press %s to pull bones to you", touch = "Tap Roar to pull bones to you"},
+	{id = "tar", title = "Escape", n = 1, keys = "Stuck in the tar! Mash %s", touch = "Stuck in the tar! Mash Jump"},
 ]
 ## Both dinos start on the middle platform, so nobody has to jump the gap to get close.
 const ME := 265.0
@@ -192,6 +194,6 @@ func paint(c: CanvasItem) -> void:
 	if wait > 0: head = "Nice!"
 	elif q.n > 1: head += "  %d/%d" % [count, q.n]
 	game._text(c, head, Vector2(320, 100), 16, game.HOT, 1)
-	game._text(c, q.touch if game.touch.seen else q.keys, Vector2(320, 121), 16, game.CREAM, 1, game.font)
+	game._text(c, q.touch if game.touch.seen else str(q.keys) % USES[q.id].map(func(m): return Pad.label(0, m)), Vector2(320, 121), 16, game.CREAM, 1, game.font)
 	game._button(c, SKIP, "Skip", false)
-	if not game.touch.seen: game._text(c, "Enter", Vector2(SKIP.get_center().x, 122), 8, game.CREAM, 1, game.font)
+	if not game.touch.seen: game._text(c, "Enter", Vector2(SKIP.get_center().x, 126), 16, game.CREAM, 1, game.font)

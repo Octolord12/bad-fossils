@@ -22,7 +22,7 @@ func _init(g) -> void:
 
 # Story, the tutorial and the daily challenge have scripts of their own, so no eggs there.
 func allowed() -> bool:
-	return not (game.story.active or game.tutorial.active or game.daily.active or game.ball.on())
+	return not (game.story.active or game.tutorial.active or game.daily.active or game.ball.on() or game.training.on() or game.deep.active)
 
 ## Clears the nest for a new round and picks when the egg drops, away from the other banners.
 func apply() -> void:
@@ -45,8 +45,8 @@ func tick() -> void:
 func _drop() -> void:
 	var safe: Array = game.rocks.filter(func(r): return r.fall == 0.0 and r.breaks - game.fight_ticks > 300)
 	if safe.is_empty(): return
-	var r: Dictionary = safe[game.rng.randi() % safe.size()]
-	var x: float = r.x + r.w * game.rng.randf_range(0.35, 0.65)
+	var rock: Dictionary = safe[game.rng.randi() % safe.size()]
+	var x: float = rock.x + rock.w * game.rng.randf_range(0.35, 0.65)
 	egg = {p = Vector2(x, -12.0), vy = 0.0, cracks = 0, wobble = 0, gold = game.rng.randf() < GOLD_ODDS}
 	Sfx.play("grow", 1.7)
 
@@ -165,8 +165,8 @@ func state() -> Array:
 
 func paint(c: CanvasItem) -> void:
 	for b in babies:
-		if b.life > 0 and b.life < 120 and int(game.ticks / 5) % 2: continue     # nearly time to go
-		var fr: int = 30 if b.v.y != 0.0 else (8 + int(game.ticks / 3) % 6 if absf(b.v.x) > 0.3 else int(game.ticks / 14) % 2)
+		if b.life > 0 and b.life < 120 and int(game.ticks / 5.0) % 2: continue     # nearly time to go
+		var fr: int = 30 if b.v.y != 0.0 else (8 + int(game.ticks / 3.0) % 6 if absf(b.v.x) > 0.3 else int(game.ticks / 14.0) % 2)
 		if b.rest > REST - 10: fr = 17
 		game._dino(c, b.tex, fr, b.p.round(), SCALE, b.face)
 	if egg.is_empty(): return

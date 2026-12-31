@@ -40,7 +40,7 @@ func _init(g) -> void:
 
 # Turns a date into a challenge number: days since the first one, plus 1.
 static func number(date: String) -> int:
-	return int((Time.get_unix_time_from_datetime_string(date) - Time.get_unix_time_from_datetime_string(FIRST)) / 86400) + 1
+	return int((Time.get_unix_time_from_datetime_string(date) - Time.get_unix_time_from_datetime_string(FIRST)) / 86400.0) + 1
 
 ## Works out the setup from the date alone, so no server is needed.
 func pick_day(date := "") -> void:
@@ -157,7 +157,7 @@ func paint(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 0, 640, 360), Color(0.11, 0.06, 0.15, 0.85))
 	game._text(c, "Daily challenge #%d" % day, Vector2(320, 44), 32, game.CREAM, 1)
 	game._line(c, "Same fight for everyone today", Vector2(320, 66), game.HOT)
-	var fr: int = int(game.ticks / 8) % 6 + 2
+	var fr: int = int(game.ticks / 8.0) % 6 + 2
 	game._dino(c, game.skins.sheet(mine), fr, Vector2(170, 180), 1.5, 1)
 	game._dino(c, game.art[Tuning.DINOS[rival].art + "2"], fr, Vector2(470, 180), 1.5, -1)
 	game._text(c, "You: " + Tuning.DINOS[mine].name, Vector2(170, 204), 16, game.TEAM[0], 1)

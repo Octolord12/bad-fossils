@@ -44,13 +44,13 @@ func _free_spot(x: float, here: Array) -> float:
 			if not here.any(func(b): return absf(b.x - spot) < 100.0): return spot
 	return x
 
-# Draws the fossils lying in the pit. Their names show before the fight starts.
+# Draws the fossils lying in the pit. The day each one fell shows before the fight starts.
 func paint(c: CanvasItem) -> void:
-	if not game.mode in ["map", "intro", "fight", "impact", "result", "paused"] or game.tutorial.active: return
+	if not game.mode in ["map", "intro", "fight", "impact", "result", "paused", "settings"] or (game.mode == "settings" and game.settings.from != "paused") or game.tutorial.active: return
 	for b in list:
 		if b.map != game.map: continue
 		var pose: int = game.dig.pose_of(b)     # you will find it lying just like this in The Dig
 		c.draw_set_transform(Vector2(b.x, 346), 0, Vector2(b.face, 1))
 		c.draw_texture_rect_region(game.art[Tuning.DINOS[b.dino].art + "_bones"], Rect2(-62, -65, 128, 66), Rect2((pose % 8) * 128, int(pose / 8.0) * 66, 128, 66), Color(1, 1, 1, 0.6))
 		c.draw_set_transform(Vector2.ZERO)
-		if game.mode == "intro": game._text(c, "%s, %s" % [Tuning.DINOS[b.dino].name, b.day], Vector2(b.x, 357), 8, game.CREAM, 1, game.font)
+		if game.mode == "intro" and not game.demo and not (game.online and game.round_no == 1) and game.ticks >= game.badges.toast_until: game._text(c, b.day, Vector2(b.x, 356), 16, game.CREAM, 1, game.font)

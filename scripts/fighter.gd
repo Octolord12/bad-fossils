@@ -45,8 +45,9 @@ var grow_flash := 0
 var lost_by := ""
 var flaps := 0                # pterodactyl: flaps used since leaving the ground
 var held := 0                 # this tick's buttons
-var wave_x := 0.0             # where the Spinosaurus's wave has rolled to
+var wave_x := 0.0             # where the Spinosaurus's wave, or the Parasaurolophus's honk, has got to
 var wave_y := 0.0
+var heard := []                # who this honk has already shoved
 var frame := 0
 var anim_clock := 0.0
 
@@ -164,6 +165,8 @@ func step(bits: int) -> void:
 				go("swing")
 			elif dino == Tuning.SPINO and t >= Tuning.WAVE.start:
 				go("wave")
+			elif dino == Tuning.PARA and t >= Tuning.HONK.start:
+				go("honk")
 			elif (dino == 0 or dino == Tuning.PTERO) and t >= Tuning.POUNCE.start:
 				go("pounce")
 				var hop: Dictionary = Tuning.SWOOP if dino == Tuning.PTERO else Tuning.POUNCE
@@ -174,6 +177,7 @@ func step(bits: int) -> void:
 		"stomp": _stomp()
 		"swing": _tail_swing()
 		"wave": _wave()
+		"honk": _honk()
 		# Raptor or Ptero in mid-leap.
 		"pounce":
 			if not hit_done and _touch(Tuning.POUNCE, 20, 26):
@@ -369,6 +373,36 @@ func _draw_wave() -> void:
 		draw_rect(Rect2(at.x - 2, at.y - tall, 5, 4), lit)
 	draw_rect(Rect2(roundf(wave_x - position.x) + (6 if face > 0 else -16), wave_y - position.y - 34, 10, 5), lit)
 
+# Parasaurolophus special move.
+## A blast from the crest that rolls ahead and shoves everyone it reaches, once each.
+func _honk() -> void:
+	vel.x *= 0.5
+	if t == 1:
+		wave_x = position.x + face * 20.0 * px()
+		heard.clear()
+		game.shake = maxf(game.shake, 5.0)
+		Sfx.play("honk", 1.12 - 0.12 * size)
+	if t <= Tuning.HONK.run:
+		wave_x += face * Tuning.HONK.speed
+		for r: Fighter in rivals():
+			if r in heard or r.safe > 0 or r.state == "dead": continue
+			if absf(r.position.x - wave_x) < Tuning.HONK.wide + 8.0 * r.px() and absf(r.position.y - position.y) < Tuning.HONK.tall:
+				heard.append(r)
+				hit_done = true
+				r.take_hit(Tuning.HONK, face, power())
+		game.blow_back(self)
+	if t >= Tuning.HONK.time: go("free")
+
+# Three curved bars of sound, one behind the other, fading as they go.
+func _draw_honk() -> void:
+	var fade := minf(1.0, 1.6 - 1.4 * t / Tuning.HONK.run)
+	var gap := 5 + px()
+	for k in 3:
+		var tall := 6 - k
+		for j in range(-tall, tall + 1):
+			var at := Vector2(wave_x - position.x - face * (k * 14 + j * j * 0.7), -20.0 * px() + j * gap)
+			draw_rect(Rect2((at / 2.0).round() * 2.0 - Vector2(4, gap / 2.0 + 1), Vector2(8 - k * 2, gap + 1)), Color(1.0, 0.95 - k * 0.12, 0.7 - k * 0.12, fade))
+
 # Ankylosaurus special move.
 ## The club comes over the top and lands on whoever is close, in front or behind.
 func _tail_swing() -> void:
@@ -422,7 +456,7 @@ func _touch(a: Dictionary, reach: int, tall: int) -> bool:
 	var y := position.y + sink * 26 * s
 	var box := Rect2(position.x if face > 0 else position.x - reach * s, y - tall * s, reach * s, tall * s + 6)
 	# An egg or a rival's baby in the way takes the bite as well.
-	var snack: bool = game.nest.bite(self, box, a.crack) or game.ball.bite(self, box, a.crack)
+	var snack: bool = game.nest.bite(self, box, a.crack) or game.ball.bite(self, box, a.crack) or game.monster.bite(self, box)
 	for r: Fighter in rivals():
 		if r.safe > 0 or r.state == "dead" or not box.intersects(r.hurtbox()): continue
 		hit_done = true
@@ -435,7 +469,7 @@ func _touch(a: Dictionary, reach: int, tall: int) -> bool:
 # Being hit: add crack damage, get knocked back, freeze and shake the screen.
 func take_hit(a: Dictionary, dir: int, p: float) -> void:
 	if friend: return
-	if game.story.active and id == 1 and a in [Tuning.WAVE, Tuning.POUNCE]: game.story.special()
+	if game.story.active and id == 1 and a in [Tuning.WAVE, Tuning.POUNCE, Tuning.HONK]: game.story.special()
 	combo += 1
 	combo_clock = 50
 	if combo >= 2: game.say(self, "%d hits!" % combo)
@@ -443,7 +477,9 @@ func take_hit(a: Dictionary, dir: int, p: float) -> void:
 		game.hits[1 - id] += 1
 		game.best_combo[1 - id] = maxi(game.best_combo[1 - id], combo)
 	game.touched[id] = true
+	if game.fuse.on() and not a.has("sky"): game.fuse.passed(self)
 	crack += a.crack * p * kind().armor
+	if game.training.on(): game.training.hit(a.crack * p * kind().armor)
 	flash = 5
 	go("stun")
 	stun_for = a.stun
@@ -451,16 +487,18 @@ func take_hit(a: Dictionary, dir: int, p: float) -> void:
 	if game.hunt.active and id == 1:     # a giant shrugs hits off
 		stun_for = int(stun_for * 0.5)
 		vel *= 0.4
+	if game.rules.now == game.rules.BUMPER and sink < 0.35: vel = Vector2(vel.x * 1.9, vel.y - 1.6)
 	if sink < 0.35: on_ground = false
 	else: vel.y = 0.0
 	game.hitstop = 4 if a.crack < 60 else 8
 	game.shake = maxf(game.shake, 2.5 if a.crack < 60 else 6.0)
 	game.burst(position + Vector2(0, -14 * px() + sink * 26 * px()), dir, 5 if a.crack < 60 else 11)
 	Sfx.play("bite" if a.crack < 60 else "heavy", randf_range(0.92, 1.08) + 0.12 * (combo - 1))   # combos climb in pitch
+	if game.survival.active and id == 0 and not a.has("sky"): game.survival.pricked(foe)
 	# A full crack bar knocks bones loose.
 	if crack >= 100.0:
 		crack = 0.0
-		lose_bone(dir, (2 if size == 2 and a.crack >= 90 else 1) + (spill if bones > 2 else 0))
+		lose_bone(dir, (2 if size == 2 and a.crack >= 90 else 1) + (spill if bones > 2 else 0), game.rules.now == game.rules.THIEF and not a.has("sky") and foe.state != "dead")
 	# Four quick hits in a row pushes you away, so nobody can be hit forever.
 	elif combo >= 4:
 		combo = 0
@@ -468,10 +506,13 @@ func take_hit(a: Dictionary, dir: int, p: float) -> void:
 		vel = Vector2(dir * 6.0, -3.0)
 
 # Drops bones onto the ground. With none left, the dino dies.
-func lose_bone(dir: int, count: int) -> void:
+# In a thief fight they go straight to whoever knocked them out.
+func lose_bone(dir: int, count: int, stolen := false) -> void:
+	if stolen: game.say(foe, "Stolen!")
 	for i in mini(count, bones):
 		bones -= 1
-		game.drop_bone(position + Vector2(0, -16 * px()), Vector2(dir * game.rng.randf_range(1.0, 3.6), game.rng.randf_range(-6.4, -4.6)), id)
+		if stolen: foe.gain_bone()
+		else: game.drop_bone(position + Vector2(0, -16 * px()), Vector2(dir * game.rng.randf_range(1.0, 3.6), game.rng.randf_range(-6.4, -4.6)), id)
 	Sfx.play("pop")
 	safe = 34
 	combo = 0
@@ -498,7 +539,7 @@ func _resize() -> void:
 
 # Marks the dino as dead. "how" is "bones" or "tar".
 func die(how: String) -> void:
-	if state == "dead": return
+	if state == "dead" or (game.survival.active and id == 0 and game.survival.rescue(self)): return
 	lost_by = how
 	go("dead")
 
@@ -511,6 +552,11 @@ func _move() -> void:
 			if state == "free" and held & Pad.JUMP: vel.y = minf(vel.y, Tuning.FLIGHT.fall[weight()])     # glide
 			if position.y < Tuning.FLIGHT.ceiling: vel.y = maxf(vel.y, 0.0)
 	var nx := clampf(position.x + vel.x, 24.0, 616.0)
+	# In a bumper fight you bounce off the sides of the screen.
+	if game.rules.now == game.rules.BUMPER and state == "stun" and nx != position.x + vel.x:
+		vel.x *= -0.8
+		game.shake = maxf(game.shake, 3.0)
+		Sfx.play("heavy", 1.5)
 	# Rock edges are walls from below. (The last line of this block adds zero, so it does nothing.)
 	# Rock edges are walls when you're standing in the tar below them.
 	var rock: int = game.rock_under(nx)
@@ -572,26 +618,27 @@ func _animate(dir: int) -> void:
 		"free":
 			if not on_ground: _show("jump" if vel.y < 0 else "falling", 0)
 			elif absf(vel.x) > 0.5 and dir != 0:
-				if walk_ticks > 16 and dir == face: _show("run", int(anim_clock / 4))
-				else: _show("walk", int(anim_clock / 5) if dir == face else 600 - int(anim_clock / 5))
-			else: _show("idle", int(anim_clock / 24))
+				if walk_ticks > 16 and dir == face: _show("run", int(anim_clock / 4.0))
+				else: _show("walk", int(anim_clock / 5.0) if dir == face else 600 - int(anim_clock / 5.0))
+			else: _show("idle", int(anim_clock / 24.0))
 		"light":
 			_show("bite", 6 if t < 5 else (7 if t < 8 else (8 if t < 13 else 9)))
 		"heavy":
 			_show("bite", 0 if t < 4 else (4 if t < 13 else (5 if t < 21 else (1 if t < 26 else (2 if t < 34 else 3)))))
-		"ready": _show("ready", int(t / 6))
+		"ready": _show("ready", int(t / 6.0))
 		"pounce": _show("latched" if hit_done else "pounce", 0)
 		"dive": _show("falling" if t < 5 else "pounce", 0)
-		"roar": _show("roar", 0 if t < 6 else (1 if t < 16 else 3 + int((t - 16) / 5) % 3))
+		"roar": _show("roar", 0 if t < 6 else (1 if t < 16 else 3 + int((t - 16) / 5.0) % 3))
 		"throw": _show("bite", 4 if t < 5 else (5 if t < 10 else 0))
-		"dodge": _show("run", 5 - int(t / 3) % 6)
+		"dodge": _show("run", 5 - int(t / 3.0) % 6)
 		"stun": _show("hit", 0)
 		"land": _show("latched" if dino == 1 and stun_for == Tuning.CHARGE.hit and t < 8 else "land", 0)
 		"stomp": _show("latched" if t < 12 else "land", 0)
-		"charge": _show("run", int(t / 3))
+		"charge": _show("run", int(t / 3.0))
 		"wave": _show("latched" if t < 5 else "land", 0)
+		"honk": _show("roar", 3 + int(t / 5.0) % 3 if t < 30 else 1)
 		"swing": _show("pounce" if t < 4 else ("latched" if t < 18 else "land"), 0)
-		"dead": _show("dead", mini(5, int(t / 7)))
+		"dead": _show("dead", mini(5, int(t / 7.0)))
 	queue_redraw()
 
 # Chooses one frame from the named animation, looping if needed.
@@ -601,15 +648,16 @@ func _show(n: String, i: int) -> void:
 
 # Draws the dino. It blinks while it cannot be hurt and flashes when hit or growing.
 func _draw() -> void:
-	if safe > 0 and state != "dodge" and int(safe / 3) % 2 == 0 and state != "dead": return
+	if safe > 0 and state != "dodge" and int(safe / 3.0) % 2 == 0 and state != "dead": return
 	var s := px()
 	var src := Rect2((frame % 8) * 128, int(frame / 8.0) * 66, 128, 66)
 	var col := Color.WHITE
-	if grow_flash > 0 and int(grow_flash / 4) % 2 == 0: col = Color(1.6, 1.4, 0.8)
+	if grow_flash > 0 and int(grow_flash / 4.0) % 2 == 0: col = Color(1.6, 1.4, 0.8)
 	if flash > 0: col = Color(3, 3, 3)
 	var shift := Vector2(0, roundf(sink * 26 * s))
 	if state == "ready": shift.x = (t % 2) * 2 - 1
 	if state == "wave" and not hit_done and t > 0: _draw_wave()
+	if state == "honk" and t > 0 and t <= Tuning.HONK.run: _draw_honk()
 	draw_set_transform(shift, 0, Vector2(face, 1))
 	draw_texture_rect_region(tex, Rect2(-62 * s, -65 * s, 128 * s, 66 * s), src, col)
 	draw_set_transform(Vector2.ZERO)

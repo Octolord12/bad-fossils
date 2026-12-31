@@ -1,5 +1,5 @@
 class_name Maps
-## The six arenas: what makes each one play differently, and how it looks.
+## The seven arenas: what makes each one play differently, and how it looks.
 
 ## current: how hard the pit drags along anything standing or floating in it.
 ## sink: how fast the pit swallows. grip: how quickly a dino starts and stops on a platform.
@@ -7,13 +7,13 @@ class_name Maps
 const LIST := [
 	{name = "Tar Pit", blurb = "The classic", pit = "tar", sink = 1.0, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 0.0},
 	{name = "Volcano", blurb = "Lava bombs", pit = "lava", sink = 1.25, grip = 0.55, bombs = 8, often = 0.75, wear = false, sway = 0.0},
-	{name = "Ice Lake", blurb = "Slippery ice", pit = "icy water", sink = 1.0, grip = 0.12, bombs = 27, often = 1.0, wear = true, sway = 0.0},
+	{name = "Ice Lake", blurb = "Slippery ice, hungry water", pit = "icy water", sink = 1.0, grip = 0.12, bombs = 27, often = 1.0, wear = true, sway = 0.0, monster = true},
 	{name = "Jungle", blurb = "Swaying branches", pit = "swamp", sink = 0.9, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 18.0},
 	{name = "Geysers", blurb = "Ride the blasts", pit = "hot spring", sink = 1.1, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 0.0, geysers = true},
-	{name = "River", blurb = "Strong current", pit = "river", sink = 0.85, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 0.0, current = 1.1},
+	{name = "River", blurb = "Strong current, sharp teeth", pit = "river", sink = 0.85, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 0.0, current = 1.1, monster = true},
+	{name = "Badlands", blurb = "Bones ride the twister", pit = "quicksand", sink = 0.8, grip = 0.55, bombs = 27, often = 1.0, wear = false, sway = 0.0, twister = true},
 ]
 # To change how an arena plays, edit its row above. To change how it looks, edit the code below.
-const LADDER := [0, 2, 0, 3, 1]     # which arena each arcade ladder fight is in
 
 ## pit colour, its bright edge, its dark streaks
 const PIT := [
@@ -23,6 +23,7 @@ const PIT := [
 	[Color("1e3320"), Color("7a9a3a"), Color("35532c")],
 	[Color("1f6a78"), Color("9fe8e0"), Color("3d98a0")],
 	[Color("12263f"), Color("6fa8c9"), Color("2b5673")],
+	[Color("4a2f24"), Color("e0b27a"), Color("75503a")],
 ]
 # Particle colors for splashes, one pair per arena.
 const SPLASH := [
@@ -32,6 +33,7 @@ const SPLASH := [
 	[Color("4d7030"), Color("9ab84a")],
 	[Color("9fe8e0"), Color("e8faff")],
 	[Color("6fa8c9"), Color("d5efff")],
+	[Color("a8784e"), Color("e8bd85")],
 ]
 # Color tints that recolor the same art for Volcano, Ice Lake and Jungle.
 const WARM := Color(1.15, 0.62, 0.5)
@@ -39,10 +41,14 @@ const COLD := Color(0.65, 0.9, 1.35)
 const LEAFY := Color(0.62, 1.05, 0.7)
 const MIST := Color(0.7, 1.0, 1.15)
 const NIGHT := Color(0.36, 0.52, 0.86)
+const DUSTY := Color(1.25, 1.0, 0.72)
+## The time of day changes from round to round: dusk, night, then dawn. It tints the sky and
+## everything far away, never the dinos or the platforms. The River is always at night.
+const HOURS := [Color.WHITE, Color(0.5, 0.6, 1.0), Color(1.3, 1.08, 1.02)]
 
 # Draws the sky, fading to the doom sky as the end gets close. m is the arena number.
 static func paint_back(c: CanvasItem, game, m: int, d: float) -> void:
-	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY, MIST, NIGHT][m]
+	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY, MIST, NIGHT, DUSTY][m] * HOURS[game.hour]
 	c.draw_rect(Rect2(-40, -40, 720, 440), Color("22183e"))
 	c.draw_texture(game.art.sky_dusk, Vector2.ZERO, tint)
 	var doomed := smoothstep(0.45, 0.95, d)
@@ -77,9 +83,13 @@ static func shape(c: CanvasItem, points: PackedVector2Array, col: Color) -> void
 	cols.fill(col)
 	c.draw_primitive(points, cols, PackedVector2Array())
 
+## Badlands: where each butte stands, how wide it is and how tall. The rock's layers, lowest first.
+const BUTTES := [[30.0, 120.0, 112.0], [128.0, 86.0, 64.0], [214.0, 70.0, 136.0], [300.0, 110.0, 56.0], [402.0, 84.0, 96.0], [486.0, 100.0, 48.0], [560.0, 78.0, 128.0], [640.0, 110.0, 80.0]]
+const LAYERS := [Color("7a4350"), Color("9c5a50"), Color("c98a62"), Color("e2b98a"), Color("b8705a"), Color("8a4c54"), Color("d6a274"), Color("a8645a"), Color("ecca9c")]
+
 ## Things that move in the far sky, behind the mountains.
 static func paint_far(c: CanvasItem, game, m: int) -> void:
-	if m != 5: return
+	if m != 5 and game.hour != 1: return
 	for i in 46:     # stars
 		var at := Vector2(fmod(i * 137.0, 640.0), fmod(i * 61.0, 190.0))
 		var lit := 0.35 + 0.35 * sin(game.ticks * 0.04 + i * 1.7)
@@ -87,7 +97,8 @@ static func paint_far(c: CanvasItem, game, m: int) -> void:
 
 ## The part of each arena's background that never moves. It is painted once, when the arena changes.
 static func paint_still(c: CanvasItem, game, m: int) -> void:
-	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY, MIST, NIGHT][m]
+	c.self_modulate = HOURS[game.hour]
+	var tint: Color = [Color.WHITE, WARM, COLD, LEAFY, MIST, NIGHT, DUSTY][m]
 	c.draw_texture(game.art.mountains, Vector2.ZERO, tint)
 	match m:
 		0: c.draw_texture(game.art.jungle, Vector2.ZERO)
@@ -122,6 +133,15 @@ static func paint_still(c: CanvasItem, game, m: int) -> void:
 			for i in 15:
 				var h := 54.0 + (i * 43) % 60
 				c.draw_rect(Rect2(i * 46.0 - 17, 298 - h * 0.22, 6, h * 0.22), Color("0c1626"))
+		# Badlands: buttes worn out of the same layers of rock, so the stripes line up.
+		6:
+			for i in BUTTES.size():
+				var b: Array = BUTTES[i]
+				for k in int(b[2] / 8.0):
+					var y := 290.0 - k * 8
+					var w: float = b[1] - floorf(k / 3.0) * 8.0 + (6.0 if k % 3 == 2 else 0.0)
+					c.draw_rect(Rect2(b[0] - w * 0.5, y, w, 8), LAYERS[k % LAYERS.size()].lerp(Color("5c2c48"), 0.4 if i % 2 else 0.58))
+					c.draw_rect(Rect2(b[0] + w * 0.5 - w * 0.22, y, w * 0.22, 8), Color(0.2, 0.08, 0.16, 0.28))
 
 ## Things that move in front of the still background: smoke, snow, vines, steam and fireflies.
 static func paint_scenery(c: CanvasItem, game, m: int) -> void:
@@ -162,6 +182,14 @@ static func paint_scenery(c: CanvasItem, game, m: int) -> void:
 				if glow > 0.0: lit.append([Vector2(fmod(i * 97.0 + sin(t * 0.011 + i) * 30.0 + 640.0, 640.0), 200.0 + (i * 29) % 84 + sin(t * 0.017 + i * 1.3) * 10.0).round(), glow])
 			for f in lit: dot(c, f[0], 5, Color(0.8, 1.0, 0.4, 0.13 * f[1]))
 			for f in lit: c.draw_rect(Rect2(f[0], Vector2(2, 2)), Color(0.9, 1.0, 0.55, f[1]))
+		# Badlands: grit blowing past.
+		6:
+			for i in 30:
+				var x := fposmod(i * 89.0 + t * (1.1 + (i % 4) * 0.5) * game.wind_dir(), 660.0) - 10.0
+				c.draw_rect(Rect2(roundf(x), roundf(150.0 + (i * 37) % 146 + sin(t * 0.03 + i) * 5.0), 6 if i % 3 else 10, 2), Color(1.0, 0.86, 0.64, 0.35))
+
+## The layers of a Badlands platform, top first: how thick, what color, how far in from the ends.
+const SLAB := [[4, Color("f2d3a2"), 0], [4, Color("d6a274"), 0], [7, Color("b8705a"), 2], [4, Color("e2b98a"), 0], [7, Color("9c5a50"), 4], [6, Color("7a4350"), 8]]
 
 # The round parts of the platforms, kept until every platform is drawn so they go in one batch.
 static var _round := []
@@ -189,7 +217,7 @@ static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: 
 		3:
 			c.draw_rect(Rect2(x, y + 2, r.w, 16), Color("6b4228"))
 			c.draw_rect(Rect2(x, y + 2, r.w, 4), Color("8a5a34"))
-			for i in int(r.w / 34):
+			for i in int(r.w / 34.0):
 				c.draw_rect(Rect2(x + 12 + i * 34, y + 10, 18, 2), Color("4a2c1c"))
 			for side in [x + 4, x + r.w - 4]:
 				_round.append([Vector2(side, y + 14), 9, Color("3f6a2a")])
@@ -203,7 +231,7 @@ static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: 
 			c.draw_rect(Rect2(x, y + 2, r.w, 13), Color("6a4a3a"))
 			c.draw_rect(Rect2(x, y + 2, r.w, 4), Color("9c7452"))
 			c.draw_rect(Rect2(x + 5, y + 17, r.w - 10, 11), Color("4d3530"))
-			for i in int(r.w / 40):
+			for i in int(r.w / 40.0):
 				c.draw_rect(Rect2(x + 10 + i * 40, y + 9, 22, 2), Color("4d3530"))
 			for side in [x + 22, x + r.w - 30]:
 				c.draw_rect(Rect2(side, y, 8, 29), Color("d8c08a"))
@@ -211,6 +239,15 @@ static func paint_rock(c: CanvasItem, game, m: int, r: Dictionary, x: float, y: 
 			for side in [x, x + r.w]:
 				_round.append([Vector2(side, y + 9), 7, Color("c49a6a")])
 				_round.append([Vector2(side, y + 9), 3, Color("8a5f42")])
+		6:
+			# A slab of layered rock with old shells in it.
+			var down := 0.0
+			for k in SLAB.size():
+				c.draw_rect(Rect2(x + SLAB[k][2], y + down, r.w - SLAB[k][2] * 2, SLAB[k][0]), SLAB[k][1])
+				down += SLAB[k][0]
+			for i in int(r.w / 42.0):
+				c.draw_rect(Rect2(x + 16 + i * 42, y + 9 + (i % 2) * 9, 10, 3), Color("f6e2bd"))
+				c.draw_rect(Rect2(x + 18 + i * 42, y + 12 + (i % 2) * 9, 5, 2), Color("d6a274"))
 
 # Draws the pit: the liquid, its moving edge, streaks and bubbles.
 static func paint_pit(c: CanvasItem, game, m: int, surface: float) -> void:
@@ -250,6 +287,6 @@ static func paint_geysers(c: CanvasItem, game, surface: float) -> void:
 			for i in 5:
 				var q := fmod(game.ticks * 0.06 + i * 0.2, 1.0)
 				dot(c, Vector2(x - 12 + i * 6, surface - q * 22), 2 + i % 3, Color("e8faff"))
-			if int(game.ticks / 5) % 2: c.draw_rect(Rect2(x - 14, surface - 3, 28, 3), Color("e8faff"))
+			if int(game.ticks / 5.0) % 2: c.draw_rect(Rect2(x - 14, surface - 3, 28, 3), Color("e8faff"))
 		else:
 			c.draw_rect(Rect2(x - 12, surface - 2, 24, 2), Color("9fe8e0"))

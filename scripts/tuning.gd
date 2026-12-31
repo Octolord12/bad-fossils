@@ -46,19 +46,25 @@ const METEORS_FROM := 27
 
 # name and art, then speed, jump, sinking and armor (lower armor means tougher) compared with
 # the Raptor, then the body's size: back, front, tall and width.
-## The six dinos. For example, the Triceratops is slower and sinks faster, but shrugs off more.
+## The seven dinos. For example, the Triceratops is slower and sinks faster, but shrugs off more.
 ## power: how hard it hits. quick: how long it is open after a bite, a heavy or a leap (lower is
 ## better). grab: how many extra pixels away it can snatch a bone from. Without a number it is 1, 1 and 0.
 ## These were set by letting the computer play every dino against every other a few hundred times
 ## each until they all won about half. The small ones win by being quick, not by being tough.
 const DINOS := [
 	{name = "Raptor", art = "raptor", speed = 1.0, jump = 1.0, sink = 1.0, armor = 0.9, quick = 0.71, grab = 11.0, back = 17, front = 21, tall = 25, width = 1.0},
-	{name = "Triceratops", art = "trike", speed = 0.88, jump = 0.92, sink = 1.2, armor = 0.69, power = 1.16, back = 24, front = 32, tall = 30, width = 1.3},
-	{name = "T. Rex", art = "rex", speed = 0.9, jump = 0.9, sink = 1.25, armor = 0.87, power = 1.2, back = 24, front = 38, tall = 36, width = 1.3},
-	{name = "Ankylo", art = "ankylo", speed = 0.8, jump = 0.86, sink = 1.3, armor = 0.69, power = 0.86, back = 34, front = 46, tall = 28, width = 1.35},
+	{name = "Triceratops", art = "trike", speed = 0.88, jump = 0.92, sink = 1.2, armor = 0.68, power = 1.2, back = 24, front = 32, tall = 30, width = 1.3},
+	{name = "T. Rex", art = "rex", speed = 0.9, jump = 0.9, sink = 1.25, armor = 0.78, power = 1.28, back = 24, front = 38, tall = 36, width = 1.3},
+	{name = "Ankylo", art = "ankylo", speed = 0.8, jump = 0.86, sink = 1.3, armor = 0.7, power = 0.86, back = 34, front = 46, tall = 28, width = 1.35},
 	{name = "Ptero", art = "ptero", speed = 1.05, jump = 0.95, sink = 1.1, armor = 0.9, power = 1.22, quick = 0.8, grab = 5.0, back = 18, front = 26, tall = 26, width = 0.95},
-	{name = "Spino", art = "spino", speed = 0.88, jump = 0.92, sink = 0.6, armor = 0.94, swim = 1.0, back = 24, front = 42, tall = 36, width = 1.25},
+	{name = "Spino", art = "spino", speed = 0.88, jump = 0.92, sink = 0.6, armor = 0.84, power = 1.06, swim = 1.0, back = 24, front = 42, tall = 36, width = 1.25},
+	{name = "Parasaur", art = "para", speed = 0.96, jump = 0.98, sink = 1.1, armor = 0.97, power = 0.9, quick = 0.98, grab = 4.0, back = 24, front = 40, tall = 38, width = 1.2},
 ]
+## The Parasaurolophus blows its crest like a horn. The sound rolls out ahead of it and shoves
+## rivals a long way, whether they stand or fly, and sends a thrown bone back. It barely hurts,
+## so use it to put someone in the tar. Dodge as it reaches you and it passes through.
+const PARA := 6
+const HONK := {start = 18, run = 22, time = 40, speed = 9.0, wide = 14.0, tall = 110.0, crack = 26, push = 10.0, stun = 22}
 ## The Spinosaurus wades through tar at nearly full speed and sinks slowly. Its leap button
 ## slaps up a wave that rolls along the ground, so jump over it. A platform's side stops it.
 const SPINO := 5

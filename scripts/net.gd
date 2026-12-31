@@ -4,23 +4,26 @@ extends Node
 ## A tick runs once both players' buttons for it have arrived.
 
 # Settings: the server address and how buttons are packaged and timed.
+const Rules := preload("res://scripts/rules.gd")
 const RELAY := "wss://bad-dinos-relay.virajrpoddar.workers.dev"
 const DELAY := 8        # ticks between pressing and acting, which hides the trip over the internet
 const BATCH := 3        # ticks sent per message, to stay well inside the relay's free limits
 const NEXT := 512       # sent along with the buttons: ready for the next round
-const VERSION := 2      # raise this whenever a change would make two games play out differently
+const VERSION := 3      # raise this whenever a change would make two games play out differently
 const GIVE_UP := 10000  # milliseconds of silence before the match is called off
 
 # Messages this file sends to the rest of the game.
 signal started(seed_value: int)
 signal failed(why: String)
+signal said(n: int)
 
 # The connection, which side you are, and the buttons collected from both players.
 var ws: WebSocketPeer
 var side := 0            # 0 made the room, 1 joined it
 var code := ""
 var their_pick := -1
-var their_map := 0       # only the player who made the room sends this
+var their_map := 0       # only the player who made the room sends this, and the match rule
+var their_rule := 0
 var tick := 0            # next tick to run
 var mine := {}           # tick -> buttons
 var theirs := {}
@@ -48,6 +51,7 @@ func close() -> void:
 	ws = null
 	their_pick = -1
 	their_map = 0
+	their_rule = 0
 
 # Empties the button records and starts counting ticks from zero.
 ## Called when both have picked, and again for nothing else: a rematch keeps counting.
@@ -133,12 +137,15 @@ func _take(msg: Dictionary) -> void:
 				return
 			their_pick = clampi(int(msg.d), 0, Tuning.DINOS.size() - 1)
 			their_map = clampi(int(msg.get("m", 0)), 0, Maps.LIST.size() - 1)
+			their_rule = Rules.checked(int(msg.get("r", 0)))
 		"in":
 			for b in msg.b:
 				theirs[_received] = int(b)
 				_received += 1
 			if msg.has("h"): their_hash[int(msg.h[0])] = int(msg.h[1])
 		"old": _fail("Your rival's game is older. Ask them to refresh" if int(msg.v) < VERSION else "Your game is older. Refresh the page")
+		"say":
+			if msg.get("n") is float: said.emit(int(msg.n))
 		"left": _fail("The other player left")
 		"nobody": _fail("No room with that code")
 		"full": _fail("That room is full")

@@ -31,7 +31,7 @@ func record() -> void:
 		var d := {}
 		for p in PARTS: d[p] = f.get(p)
 		dinos.append(d)
-	tape.append({dinos = dinos, bones = game.bones.duplicate(true), thrown = game.thrown.duplicate(true), fx = game.bits_fx.duplicate(true), egg = game.nest.egg.duplicate(), babies = game.nest.babies.duplicate(true), ball = [game.ball.p, game.ball.turn, game.ball.wait], meteors = game.meteors.duplicate(true)})
+	tape.append({clock = game.fight_ticks, rocks = game.rocks.duplicate(true), dinos = dinos, bones = game.bones.duplicate(true), thrown = game.thrown.duplicate(true), fx = game.bits_fx.duplicate(true), egg = game.nest.egg.duplicate(), babies = game.nest.babies.duplicate(true), monster = [game.monster.t, game.monster.x, game.monster.shut, game.monster.hurt], hat = [game.hat.p, game.hat.who, game.hat.turn], fuse = [game.fuse.who, game.fuse.left, game.fuse.hop], ball = [game.ball.p, game.ball.turn, game.ball.wait], meteors = game.meteors.duplicate(true)})
 	if tape.size() > KEEP:
 		tape.pop_front()
 		hit_at -= 1
@@ -42,7 +42,7 @@ func mark() -> void:
 
 # Online games must stay in step, and story and survival move on quickly, so they have no replay.
 func _allowed() -> bool:
-	return not (game.online or game.story.active or game.tutorial.active or game.survival.active)
+	return not (game.online or game.story.active or game.tutorial.active or game.survival.active or game.deep.active)
 
 # Only the hit that decides the whole match is shown again.
 func wanted() -> bool:
@@ -85,12 +85,24 @@ func _show() -> void:
 	for i in game.fighters.size():
 		for p in PARTS: game.fighters[i].set(p, now.dinos[i][p])
 		game.fighters[i].queue_redraw()
+	game.fight_ticks = now.clock     # so the twister, the geysers and the rising pit are where they were
+	game.rocks = now.rocks
 	game.bones = now.bones
 	game.thrown = now.thrown
 	game.bits_fx = now.fx
 	game.meteors = now.meteors
 	game.nest.egg = now.egg
 	game.nest.babies = now.babies
+	game.monster.t = now.monster[0]
+	game.monster.x = now.monster[1]
+	game.monster.shut = now.monster[2]
+	game.monster.hurt = now.monster[3]
+	game.hat.p = now.hat[0]
+	game.hat.who = now.hat[1]
+	game.hat.turn = now.hat[2]
+	game.fuse.who = now.fuse[0]
+	game.fuse.left = now.fuse[1]
+	game.fuse.hop = now.fuse[2]
 	game.ball.p = now.ball[0]
 	game.ball.turn = now.ball[1]
 	game.ball.wait = now.ball[2]

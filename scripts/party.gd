@@ -82,6 +82,8 @@ func result_choose(i: int) -> void:
 func title() -> String:
 	return "Player %d, pick" % (who.size() + 1)
 
+const WALK := [Pad.JUMP, Pad.LEFT, Pad.DODGE, Pad.RIGHT]
+
 ## The standings, and who is up next on which keys. By now "up" already holds the next two.
 func paint_result(c: CanvasItem) -> void:
 	c.draw_rect(Rect2(0, 60, 640, 236), Color(0.11, 0.06, 0.15, 0.88))
@@ -99,11 +101,11 @@ func paint_result(c: CanvasItem) -> void:
 		c.draw_rect(r, Color("2a1c40"))
 		c.draw_rect(r, game.HOT if i == champion else (game.TEAM[side] if next else Color("5b4a6e")), false, 2.0)
 		var x := r.get_center().x
-		game._dino(c, game.art[Tuning.DINOS[who[i]].art + str((side if next else 0) + 1)], int(game.ticks / 24) % 2, Vector2(x, 174), 0.55, 1)
-		game._text(c, "Player %d" % (i + 1), Vector2(x, 188), 8, game.CREAM, 1, game.font)
+		game._dino(c, game.art[Tuning.DINOS[who[i]].art + str((side if next else 0) + 1)], int(game.ticks / 24.0) % 2, Vector2(x, 174), 0.55, 1)
+		game._text(c, "Player %d" % (i + 1), Vector2(x, 190), 16, game.CREAM, 1, game.font)
 		for k in GOAL:
 			c.draw_rect(Rect2(x - 23 + k * 16, 195, 12, 12), game.DARK)
 			if wins[i] > k: c.draw_rect(Rect2(x - 21 + k * 16, 197, 8, 8), game.HOT)
 	if champion < 0:
-		game._line(c, "Next: player %d (W A S D), player %d (arrows)" % [up[0] + 1, up[1] + 1], Vector2(320, 230), game.HOT)
+		game._line(c, "Next: player %d (%s), player %d (%s)" % [up[0] + 1, Pad.labels(0, WALK), up[1] + 1, "arrows" if Pad.labels(1, WALK) == "Up < Down >" else Pad.labels(1, WALK)], Vector2(320, 230), game.HOT)
 	game._buttons(c, ["New cup" if champion >= 0 else "Next fight", "Menu"], 262, true)

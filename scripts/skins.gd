@@ -1,23 +1,25 @@
 extends RefCounted
-## Dino colors earned with story stamps, or with wins as the Ptero or the Spino. They only change how your dino looks.
+## Dino colors earned with story stamps, or with wins as the Ptero, the Spino or the Parasaur. They only change how your dino looks.
 ## game is main.gd.
 
 const SAVE := "user://skins.cfg"
-const NAMES := ["Classic", "Midnight", "Gold", "Fossil", "Bones"]
+const NAMES := ["Classic", "Midnight", "Gold", "Fossil", "Bones", "Deep"]
 const BONES := 4
+const DEEP := 5
 const BADGES_FOR_FOSSIL := 4
 const NEED := [0, 10, 40]        # stamps with that dino
-const NEED_WINS := [0, 5, 20]    # rounds won as the Ptero or Spino, who can use either
+const NEED_WINS := [0, 5, 20]    # rounds won as the Ptero, Spino or Parasaur
 ## Shadow, body and highlight for each new color.
 const RAMPS := {
 	1: [Color("1c1238"), Color("5b3fa6"), Color("b9a2ff")],
 	2: [Color("5a3506"), Color("e0a21c"), Color("fff0a0")],
+	5: [Color("0a1838"), Color("1b62a8"), Color("7df3ff")],
 	3: [Color("5c4a3d"), Color("d8c7a6"), Color("fffbe8")],
 }
 
 # Which color is chosen for each dino, and repainted sprite sheets kept for reuse.
 var game
-var chosen := [0, 0, 0, 0, 0, 0]
+var chosen := [0, 0, 0, 0, 0, 0, 0]
 var cache := {}
 
 # Runs when the game opens: load the chosen colors.
@@ -31,6 +33,7 @@ func _init(g) -> void:
 func open(d: int, skin: int) -> bool:
 	if d >= chosen.size(): return false
 	if skin == BONES: return game.night.beat.has(d)     # beaten in the museum after hours
+	if skin == DEEP: return game.deep.beaten
 	if skin == 3: return game.badges.got.size() >= BADGES_FOR_FOSSIL   # earned with badges, not stamps
 	if d >= 4 and int(game.badges.dino_wins.get(d, 0)) >= NEED_WINS[skin]: return true
 	return game.story.stamp_count(d) >= NEED[skin]
@@ -41,7 +44,7 @@ func current(d: int) -> int:
 
 # Is any new color earned?
 func any_open(d: int) -> bool:
-	return open(d, 1) or open(d, 3) or open(d, BONES)
+	return open(d, 1) or open(d, 3) or open(d, BONES) or open(d, DEEP)
 
 # Switches to the next earned color and saves the choice.
 func cycle(d: int) -> void:
@@ -88,7 +91,7 @@ func _paint(base: Texture2D, skin: int) -> Texture2D:
 			for i in range(row + used.position.x, row + used.end.x):
 				var v := data[i]
 				if v != last:
-					if not piles.has(v): piles[v] = [] if _is_hide(v) else null
+					if not piles.has(v): piles[v] = _new_pile(v)
 					last = v
 					pile = piles[v]
 				if pile != null: pile.append(i)
@@ -113,12 +116,17 @@ func _paint(base: Texture2D, skin: int) -> Texture2D:
 func _light(v: int) -> float:
 	return ((v & 255) * 0.3 + (v >> 8 & 255) * 0.59 + (v >> 16 & 255) * 0.11) / 255.0
 
+# An empty list for a hide color, or nothing for a color that stays as it is.
+func _new_pile(v: int) -> Variant:
+	if _is_hide(v): return []
+	return null
+
 # Is this a pixel of colored hide, and not an outline or pale bone?
 func _is_hide(v: int) -> bool:
 	if v >> 24 & 255 == 0: return false
 	var top := maxi(v & 255, maxi(v >> 8 & 255, v >> 16 & 255))
 	var low := mini(v & 255, mini(v >> 8 & 255, v >> 16 & 255))
-	return top >= 40 and (top - low) * 100 >= top * 45
+	return top >= 40 and (top - low) * 100 >= top * 37
 
 # ---------------------------------------------------------------- the button
 
@@ -127,16 +135,20 @@ var buttons := {}      # dino -> where its color button was painted this frame
 ## Sits at the top of a dino's card. Before anything is unlocked it shows the progress.
 func paint_button(c: CanvasItem, d: int, card: Rect2) -> void:
 	if d >= chosen.size(): return
-	var r := Rect2(card.position.x + 6, card.position.y + 6, card.size.x - 12, 20)
+	var r := Rect2(card.position.x, card.position.y + 3, card.size.x, 20)
 	var x := r.get_center().x
 	if not any_open(d):
-		var tally := "Wins %d/%d" % [game.badges.dino_wins.get(d, 0), NEED_WINS[1]] if d >= 4 else "Stamps %d/%d" % [game.story.stamp_count(d), NEED[1]]
-		game._text(c, tally, Vector2(x, r.position.y + 14), 8, Color("8d7a9e"), 1, game.font)
+		if d >= 4: game._text(c, "Wins %d/%d" % [game.badges.dino_wins.get(d, 0), NEED_WINS[1]], Vector2(x, r.position.y + 15), 16, Color("a996bb"), 1, game.font)
+		else:
+			# A little stamp, and how many you have.
+			c.draw_rect(Rect2(x - 38, r.position.y + 4, 12, 12), game.TEAM[0], false, 2.0)
+			c.draw_rect(Rect2(x - 34, r.position.y + 8, 4, 4), game.TEAM[0])
+			game._text(c, "%d/%d" % [game.story.stamp_count(d), NEED[1]], Vector2(x + 10, r.position.y + 15), 16, Color("a996bb"), 1, game.font)
 		return
 	buttons[d] = r
 	c.draw_rect(r, Color("3a2a52"))
 	c.draw_rect(r, game.HOT, false, 1.0)
-	game._text(c, "Color: " + NAMES[current(d)], Vector2(x, r.position.y + 14), 8, game.CREAM, 1, game.font)
+	game._text(c, NAMES[current(d)], Vector2(x, r.position.y + 15), 16, game.CREAM, 1, game.font)
 
 ## A click or tap on a color button. True if it was one.
 func tap(p: Vector2) -> bool:

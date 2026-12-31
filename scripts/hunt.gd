@@ -77,6 +77,10 @@ func apply() -> void:
 	p.foe = g
 	p.position = Vector2(180.0, game.floor_at(180.0))
 	p.face = 1
+	dress(p)
+
+## Puts a second dino on your side in another color than yours.
+func dress(p: Fighter) -> void:
 	var skin := 0 if game.skins.current(p.dino) == 1 else 1
 	var sheet: Texture2D = game.art[Tuning.DINOS[p.dino].art + "1"]
 	if skin == 1:

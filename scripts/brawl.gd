@@ -112,7 +112,7 @@ func paint_hud(c: CanvasItem) -> void:
 		var x: float = [8.0, 516.0, 136.0, 388.0][i]
 		var out := f.state == "dead"
 		var col: Color = Color("6d5f80") if out else COLORS[i]
-		game._text(c, name_of(i), Vector2(x, 16), 8, col, 0, game.font)
+		game._text(c, name_of(i), Vector2(x, 17), 16, col, 0, game.font)
 		if out:
 			game._text(c, "Out", Vector2(x, 38), 16, col)
 			continue
